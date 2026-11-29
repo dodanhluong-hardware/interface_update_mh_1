@@ -4220,3 +4220,28 @@ body.preview-mode .preview-banner button { height: 28px; min-height: 0; padding:
 .tone-cal-table select { width: 100%; min-width: 58px; }
 .tone-main input { background: rgba(47, 147, 132, 0.14); font-weight: 700; }
 @media (max-width: 480px) { .tk-svg { width: 104px; height: 104px; } .tk-value { font-size: 18px; } }
+
+#tone-import-msg { margin: 6px 0 0; }
+#tone-import-msg.bad { color: #e5484d; }
+#tone-import-row[hidden], #tone-import-msg[hidden], #btn-tone-undo[hidden] { display: none !important; }
+
+#cfg-card[hidden], #cfg-import-row[hidden], #cfg-msg[hidden], #btn-cfg-undo[hidden], #cfg-text[hidden] { display: none !important; }
+#cfg-text { width: 100%; min-height: 70px; margin-top: 8px; font: 12px monospace; box-sizing: border-box; }
+.cfg-groups { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
+.cfg-groups label { display: flex; align-items: center; gap: 6px; }
+#cfg-msg { margin: 6px 0 0; }
+#cfg-msg.bad { color: #e5484d; }
+body.cfg-busy .layout { pointer-events: none; opacity: 0.72; }
+
+#meter-card[hidden], #meter-cpu[hidden] { display: none !important; }
+.meter-rows { display: grid; gap: 10px; margin: 8px 0; }
+.meter-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.meter-set { font-variant-numeric: tabular-nums; }
+.meter-bar { position: relative; height: 10px; border-radius: 5px; background: rgba(127, 127, 127, 0.18); overflow: hidden; margin: 4px 0; }
+.meter-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #2f9e8f 0%, #2f9e8f 75%, #e6a23c 90%, #e5484d 100%); transition: width 120ms linear; }
+.meter-peak { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #333; }
+.meter-peak[hidden] { display: none; }
+.meter-info { display: flex; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.meter-clip { width: 10px; height: 10px; border-radius: 50%; background: rgba(127, 127, 127, 0.3); flex: none; }
+.meter-clip.on { background: #e5484d; }
+.meter-lim { color: #e6a23c; }

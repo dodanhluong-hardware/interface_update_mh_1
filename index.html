@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261129-db18" />
+  <link rel="stylesheet" href="./styles.css?v=20261130-cpu" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -80,9 +80,11 @@
           <details class="card">
             <summary>Hiệu chỉnh núm</summary>
             <div id="tone-cal" class="tone-cal"></div>
-            <div class="tone-cal-actions"><button id="btn-tone-cal-default" type="button">Về mặc định</button><button id="btn-tone-export" type="button">Xuất bảng</button></div>
-            <textarea id="tone-export" readonly hidden></textarea>
-            <p class="system-note">Bảng sửa ở đây chỉ lưu trên điện thoại này. Bấm <strong>Xuất bảng</strong> để lấy mã, gửi cập nhật App cho mọi khách. Shelf (LS, HS) với Q trên 1 dễ rè khi mở to.</p>
+            <div class="tone-cal-actions"><button id="btn-tone-cal-default" type="button">Về mặc định</button><button id="btn-tone-export" type="button">Xuất bảng</button><button id="btn-tone-import" type="button">Nhập bảng</button><button id="btn-tone-undo" type="button" hidden>Hoàn tác</button></div>
+            <textarea id="tone-export" readonly hidden spellcheck="false"></textarea>
+            <div id="tone-import-row" class="tone-cal-actions" hidden><button id="btn-tone-apply" type="button">Áp dụng</button></div>
+            <p id="tone-import-msg" class="system-note" role="status" hidden></p>
+            <p class="system-note">Bảng sửa ở đây chỉ lưu trên điện thoại này. Bấm <strong>Xuất bảng</strong> để lấy mã, gửi cập nhật App cho mọi khách; <strong>Nhập bảng</strong> để dán bảng đã xuất (nên giảm volume trước). Shelf (LS, HS) với Q trên 1 dễ rè khi mở to.</p>
           </details>
         </div>
       </section>
@@ -495,10 +497,38 @@
             </div>
             <p id="ext-msg" class="system-note" hidden></p>
             <div id="ext-unlocked" hidden>
-              <p class="system-note">Đã mở mục <strong>Núm chỉnh âm</strong> trong menu.</p>
+              <p class="system-note">Đã mở mục <strong>Núm chỉnh âm</strong> trong menu cùng các ô <strong>Chép cấu hình âm thanh</strong>, <strong>Mức ra 3 kênh</strong> bên dưới.</p>
               <button id="btn-ext-lock" type="button">Khóa lại</button>
             </div>
           </div>
+
+          <div class="card" id="cfg-card" hidden>
+            <h3>Chép cấu hình âm thanh</h3>
+            <p class="system-note">Chép EQ nhạc, Dynamic EQ, DRC, Echo/Reverb và EQ mic giữa các máy bằng một đoạn chữ. Các mục Hệ thống (kiểu đường tiếng, âm lượng, tên, KC, chống hú...) giữ nguyên.</p>
+            <div class="tone-cal-actions"><button id="btn-cfg-export" type="button">Xuất cấu hình</button><button id="btn-cfg-import" type="button">Nhập cấu hình</button><button id="btn-cfg-undo" type="button" hidden>Hoàn tác</button></div>
+            <textarea id="cfg-text" readonly hidden spellcheck="false"></textarea>
+            <div id="cfg-import-row" hidden>
+              <div class="cfg-groups">
+                <label><input type="checkbox" data-cfg-group="eq" checked /> EQ nhạc (3 kênh ra)</label>
+                <label><input type="checkbox" data-cfg-group="dyn" checked /> Dynamic EQ</label>
+                <label><input type="checkbox" data-cfg-group="drc" checked /> DRC</label>
+                <label><input type="checkbox" data-cfg-group="fx" checked /> Echo / Reverb</label>
+                <label><input type="checkbox" data-cfg-group="mic" checked /> EQ mic 1, 2</label>
+              </div>
+              <div class="tone-cal-actions"><button id="btn-cfg-apply" type="button">Áp dụng</button></div>
+            </div>
+            <p id="cfg-msg" class="system-note" role="status" hidden></p>
+          </div>
+
+          <div class="card" id="meter-card" hidden>
+            <h3>Mức ra 3 kênh</h3>
+            <p id="meter-note" class="system-note" role="status">Mở mục này khi đã kết nối để xem mức ra.</p>
+            <div id="meter-rows" class="meter-rows"></div>
+            <p id="meter-cpu" class="system-note" hidden></p>
+            <p class="system-note"><strong>Mức đặt</strong> = núm nhạc tổng + âm lượng riêng của kênh (sau này cộng thêm Boost); 0 dB là mức to nhất hiện tại, đứng yên khi không chỉnh. <strong>Ra</strong> là mức tín hiệu thật ngay trước DAC theo nhạc (dBFS, 0 là trần; chạm trần sẽ méo, chấm đỏ sáng). <strong>Limiter</strong> là số dB bộ chống méo đang ghì (chế độ 3 kênh).</p>
+          </div>
+
+
 
           <div class="card">
             <h3>Tên thiết bị</h3>
@@ -626,6 +656,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261129-db18"></script>
+  <script src="./app.js?v=20261130-cpu"></script>
 </body>
 </html>
