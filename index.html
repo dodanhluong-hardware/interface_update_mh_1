@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261130-chips" />
+  <link rel="stylesheet" href="./styles.css?v=20261130-master1" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -471,11 +471,12 @@
             <p id="topology-status" class="system-note">Đang chờ nhận cấu hình thiết bị.</p>
           </div>
           <div class="card system-control-card oled-master-indicator">
-            <h3>OLED</h3>
-            <label>Music tổng OLED
+            <h3>Âm lượng nhạc tổng</h3>
+            <label>Nhạc tổng (đồng bộ núm xoay và màn hình OLED)
               <input id="oled-music-master" type="range" min="0" max="100" value="100"
-                disabled aria-disabled="true" data-unit="%" />
+                disabled data-unit="%" />
             </label>
+            <p id="oled-music-master-note" class="system-note"></p>
           </div>
           <div class="card" id="meter-card" hidden>
             <h3>Mức ra 3 kênh</h3>
@@ -655,6 +656,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261130-chips"></script>
+  <script src="./app.js?v=20261130-master1"></script>
 </body>
 </html>

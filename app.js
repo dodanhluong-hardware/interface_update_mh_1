@@ -5490,3 +5490,46 @@ function cfgMfxReady() {
     return r;
   };
 }
+/* ===== 20261130: chỉnh âm lượng nhạc tổng từ App (bản OLED, firmware -133 trở lên) =====
+ * Firmware báo bit 9; App gửi SET_EXT_PARAM id 0x04 = 0..100 %. Cùng giá trị với mục MUSIC trên núm
+ * xoay nên màn hình OLED đổi theo ngay; xoay núm thì App nhận lại qua gói capabilities. */
+const DSP_CAP_MUSIC_MASTER = 1 << 9;
+const EXT_ID_MUSIC_MASTER = 0x04;
+
+function syncMusicMasterControl() {
+  const el = document.getElementById('oled-music-master');
+  if (!el) return;
+  const ok = connected && (firmwareCapabilities & DSP_CAP_MUSIC_MASTER) !== 0;
+  el.disabled = !ok;
+  const note = document.getElementById('oled-music-master-note');
+  if (note) {
+    note.textContent = ok ? 'Chỉnh ở đây hoặc bằng núm xoay: màn hình và App luôn cùng một mức. Bấm Lưu để giữ khi tắt nguồn.'
+      : !connected ? 'Kết nối mạch để chỉnh.'
+        : 'Firmware trên máy này chỉ cho xem mức này (cần bản VOL-FX-FIX-133 trở lên để chỉnh từ App).';
+  }
+}
+
+{
+  const baseBuild = buildBlePacket;
+  buildBlePacket = function (tag) {
+    const m = /^oled-music-master:(\d+)$/.exec(tag);
+    if (m) {
+      lastPacketError = '';
+      return Uint8Array.of(0xa5, DSP_CMD_SET_EXT_PARAM, EXT_ID_MUSIC_MASTER, Math.min(100, Number(m[1])), 0x00);
+    }
+    return baseBuild(tag);
+  };
+  const baseRx = handleBleRxNotification;
+  handleBleRxNotification = function (event) {
+    const r = baseRx(event);
+    syncMusicMasterControl();
+    return r;
+  };
+  const baseDisc = applyBleDisconnectedState;
+  applyBleDisconnectedState = function (...args) {
+    const r = baseDisc(...args);
+    syncMusicMasterControl();
+    return r;
+  };
+}
+syncMusicMasterControl();
