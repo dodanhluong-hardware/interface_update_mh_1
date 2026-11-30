@@ -4389,3 +4389,5 @@ label:has(input[type="range"]) > .control-range-hint { display: none !important;
 html body .panel label .range-live-value { color: var(--ch) !important; -webkit-text-fill-color: var(--ch) !important; border-color: color-mix(in srgb, var(--ch) 35%, #fff) !important; background: color-mix(in srgb, var(--ch) 7%, #fff) !important; }
 .geq-track input[type="range"]::-webkit-slider-thumb, .dyn-fader input[type="range"]::-webkit-slider-thumb { background: var(--ch) !important; }
 .geq-track input[type="range"]::-moz-range-thumb, .dyn-fader input[type="range"]::-moz-range-thumb { background: var(--ch) !important; }
+/* Màn hình hẹp (360 px): 5 cột nút F0–F8 tự co lại, không cắt mất F8. */
+@media (max-width: 760px) { .band-chip-row { grid-auto-columns: minmax(0, 1fr) !important; } .band-chip-row .band-chip { min-width: 0 !important; } }
