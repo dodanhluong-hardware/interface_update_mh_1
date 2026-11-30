@@ -57,6 +57,8 @@ const DSP_CMD_SET_OUTPUT_SOURCE = 0x14;
 /* Keep reset requests at least this far apart so the MCU can finish its
  * reset/ACK/config snapshot sequence even if the user taps repeatedly. */
 const RESET_MIN_INTERVAL_MS = 2000;
+/* Mức nhạc L/R/Sub sau RESET mặc định (khớp PROJECT_DEFAULT_MUSIC_LEVEL_PERCENT). */
+const RESET_MUSIC_LEVEL_PERCENT = 40;
 // FF01 uses a single ATT packet: 2-byte header + at most 17 UTF-8 bytes.
 const DSP_DEVICE_NAME_MAX_BYTES = 17;
 const DSP_EVENT_CONFIG_BEGIN = 0x82;
@@ -238,13 +240,17 @@ const preampBandsSub = [
   { id: 7, active: true, type: 'PK', fc: 120, gain: 0.0, q: 1.000 },
   { id: 8, active: true, type: 'HP', fc: 25, gain: 0.0, q: 1.000 },
 ];
+// Đủ 9 dải như EQ mic trong firmware (mặc định giống audio_pipeline.c).
 const preampBandsMic1 = [
-  { id: 0, active: true, type: 'LP', fc: 80, gain: 0.0, q: 0.707 },
-  { id: 1, active: true, type: 'PK', fc: 160, gain: 0.0, q: 0.707 },
-  { id: 2, active: true, type: 'PK', fc: 315, gain: 0.0, q: 0.707 },
-  { id: 3, active: true, type: 'PK', fc: 630, gain: 0.0, q: 0.707 },
-  { id: 4, active: true, type: 'PK', fc: 1250, gain: 0.0, q: 0.707 },
-  { id: 5, active: true, type: 'HP', fc: 6000, gain: 0.0, q: 0.707 },
+  { id: 0, active: true, type: 'HP', fc: 80, gain: 0.0, q: 1.000 },
+  { id: 1, active: true, type: 'PK', fc: 160, gain: 0.0, q: 1.000 },
+  { id: 2, active: true, type: 'PK', fc: 315, gain: 0.0, q: 1.000 },
+  { id: 3, active: true, type: 'PK', fc: 630, gain: 0.0, q: 1.000 },
+  { id: 4, active: true, type: 'PK', fc: 1000, gain: 0.0, q: 1.000 },
+  { id: 5, active: true, type: 'PK', fc: 2000, gain: 0.0, q: 1.000 },
+  { id: 6, active: true, type: 'PK', fc: 4000, gain: 0.0, q: 1.000 },
+  { id: 7, active: true, type: 'PK', fc: 8000, gain: 0.0, q: 1.000 },
+  { id: 8, active: true, type: 'HS', fc: 10000, gain: 0.0, q: 1.000 },
 ];
 const preampBandsMic2 = preampBandsMic1.map((b) => ({ ...b }));
 
@@ -444,6 +450,8 @@ function setBleToggleUI() {
 }
 
 function applyBleDisconnectedState(text = 'Chưa kết nối BLE Web') {
+  if (rejectResyncTimer) clearTimeout(rejectResyncTimer);
+  rejectResyncTimer = null;
   if (configSyncResolve) finishDspConfigSync(false, 'CONFIG sync cancelled: BLE disconnected');
   finishFirmwareReadyWait(false);
   finishCapabilityWait(false);
@@ -1556,6 +1564,7 @@ function handleBleRxNotification(event) {
     }
     if (bytes[0] === 0xa5 && bytes[1] === DSP_EVENT_CAPABILITIES
         && bytes.length >= 15) {
+      invalidateTxDedupe();
       firmwareCapabilities = bytes[3] | (bytes[4] << 8);
       setControlValueFromMcu('l-gain', bytes[5]);
       setControlValueFromMcu('r-gain', bytes[6]);
@@ -1580,6 +1589,7 @@ function handleBleRxNotification(event) {
     if (bytes[0] === 0xa5 && bytes[1] === 0x80 && bytes.length >= 4) {
       const ok = bytes[3] === 0;
       const command = bytes[2];
+      if (!ok) invalidateTxDedupe();
       if (command === DSP_CMD_SAVE_CONFIG) {
         if (saveAckTimer) clearTimeout(saveAckTimer);
         saveAckTimer = null;
@@ -1606,10 +1616,8 @@ function handleBleRxNotification(event) {
           activeUserModeSlot = null;
           renderActiveUserMode();
           setUserModeStatus('Chưa chọn mode');
-          if (!ADC_VOLUME_MODE) {
-            setControlValueFromMcu('l-gain', 40);
-            setControlValueFromMcu('r-gain', 40);
-          }
+          // Âm lượng L/R/Sub lấy từ snapshot MCU gửi ngay sau ACK; không tự
+          // đặt trước ở đây để giao diện không hiển thị giá trị chưa xác nhận.
           appendRxLog('Đã khôi phục mặc định; đang cập nhật lại giao diện');
           // Firmware tự gửi một snapshot đầy đủ ngay sau ACK reset. Bắt đầu
           // chờ ngay để không bỏ lỡ CONFIG_BEGIN và không tạo snapshot thứ hai.
@@ -1653,6 +1661,7 @@ function handleBleRxNotification(event) {
         requestFirmwareCapabilities().catch(() => {});
       } else {
         setTxStatus(ok ? 'đã xác nhận' : `xác nhận lỗi ${bytes[3]}`, ok ? 'ok' : 'bad');
+        if (!ok && VALUE_SET_COMMANDS.has(command)) scheduleResyncAfterReject();
       }
       if (command === DSP_CMD_GET_CONFIG && !ok) {
         finishDspConfigSync(false, `MCU từ chối đọc cấu hình, mã lỗi=${bytes[3]}`);
@@ -1671,10 +1680,12 @@ function handleBleRxNotification(event) {
       configSyncReceivedItems = 0;
       configSyncRevision = view.getUint32(4, true);
       configSyncItemKeys = new Set();
+      invalidateTxDedupe();
       touchConfigSyncProgress();
       return;
     }
     if (bytes[0] === 0xa5 && bytes[1] === DSP_EVENT_CONFIG_ITEM) {
+      invalidateTxDedupe();
       const itemKey = getConfigItemKey(bytes);
       if (applyMcuConfigItem(value, bytes) && itemKey && !configSyncItemKeys.has(itemKey)) {
         configSyncItemKeys.add(itemKey);
@@ -2110,17 +2121,48 @@ async function syncAfterResetDefaults() {
       return;
     }
   }
-  // Bản OLED/EC11 không có biến trở âm lượng: mức nhạc an toàn sau reset là 40%.
-  // Bản 3 pot bỏ qua vì giá trị thực do ADC phần cứng quyết định.
+  // Bản OLED/EC11: mức nhạc an toàn sau reset là 40% cho CẢ BA kênh. Firmware
+  // -132 trở đi tự reset về 40% nên không phải gửi gì; firmware cũ (75%) thì
+  // chỉ bù những kênh còn lệch. Bản 3 pot bỏ qua vì mức do biến trở quyết định.
   if (!ADC_VOLUME_MODE) {
-    await sendTx('l-gain:40');
-    await sendTx('r-gain:40');
-    setControlValueFromMcu('l-gain', 40);
-    setControlValueFromMcu('r-gain', 40);
-    appendRxLog('Âm lượng nhạc sau RESET được đặt an toàn ở 40%');
+    const corrected = [];
+    for (const id of ['l-gain', 'r-gain', 'sub-gain']) {
+      const current = Number(document.getElementById(id)?.value);
+      if (current !== RESET_MUSIC_LEVEL_PERCENT && await sendTx(`${id}:${RESET_MUSIC_LEVEL_PERCENT}`)) {
+        setControlValueFromMcu(id, RESET_MUSIC_LEVEL_PERCENT);
+        corrected.push(id);
+      }
+    }
+    appendRxLog(corrected.length
+      ? `Âm lượng nhạc sau RESET được đặt an toàn ở ${RESET_MUSIC_LEVEL_PERCENT}% cho cả 3 kênh`
+      : `Âm lượng nhạc sau RESET: ${RESET_MUSIC_LEVEL_PERCENT}% cho cả 3 kênh`);
   }
   await requestFirmwareCapabilities();
   renderMcuConfigOnInterface();
+}
+
+/* Gói trùng chỉ được bỏ qua khi MCU chắc chắn vẫn giữ đúng giá trị đó. Khi MCU
+ * tự báo trạng thái (snapshot/capabilities sau khi chỉnh bằng núm/EC11/OLED,
+ * Reset, Mode) hoặc từ chối một lệnh, giá trị trên MCU có thể đã khác lần gửi
+ * trước; xoá dấu để lần chỉnh tiếp theo luôn được gửi. */
+function invalidateTxDedupe() {
+  lastTxSignature = '';
+}
+
+/* Volume, EQ, Echo, Reverb, AFB, Dynamic EQ, DRC, KC mode: lệnh bị từ chối để
+ * lại thanh trượt ở giá trị MCU không nhận, nên đọc lại cấu hình thật. Chờ
+ * một chút để gộp nhiều lần từ chối liên tiếp thành một lần đọc. */
+const VALUE_SET_COMMANDS = new Set([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, DSP_CMD_SET_KC_MODE]);
+let rejectResyncTimer = null;
+
+function scheduleResyncAfterReject() {
+  if (rejectResyncTimer || configSyncResolve) return;
+  rejectResyncTimer = setTimeout(() => {
+    rejectResyncTimer = null;
+    if (!connected || configSyncResolve) return;
+    appendRxLog('Thiết bị từ chối một giá trị; đang đọc lại thông số thật');
+    requestDspConfigFromChip().catch(() => {});
+  }, 400);
 }
 
 function packetSignature(packet) {
@@ -3246,13 +3288,11 @@ document.querySelectorAll('input[type="range"]:not(.eq-band), select').forEach((
       sendTx(`output-source:${el.dataset.outputIndex}:${el.value}`);
       return;
     }
-    const key = `${el.id || el.tagName}:${el.value}`;
-    if (el.matches('input[type="range"]')) {
-      const profile = getControlTxProfile(el);
-      flushControlTx(key, profile.key);
-    } else {
-      sendTx(key);
-    }
+    // Các select còn lại (KC, preset EQ, Mode, mức khởi động) có bộ xử lý riêng
+    // hoặc không có lệnh; gửi ở đây chỉ làm thanh trạng thái báo "unsupported control".
+    if (!el.matches('input[type="range"]')) return;
+    const profile = getControlTxProfile(el);
+    flushControlTx(`${el.id}:${el.value}`, profile.key);
   });
 });
 
@@ -4281,6 +4321,7 @@ function parseSoundConfig(text, groups) {
   };
   const bands = (list, side) => {
     const ref = getPreampBands(side);
+    if (Array.isArray(list) && /^mic/.test(side) && list.length === 6 && ref.length === 9) list = list.concat(cfgBands(side).slice(6));
     if (!Array.isArray(list) || list.length !== ref.length) throw new Error('Cấu hình thiếu dữ liệu EQ, không nhập');
     return list.map((x) => {
       if (!Array.isArray(x) || x.length !== 5 || ![0, 1].includes(Number(x[0])) || !CFG_EQ_TYPES.includes(x[1])
