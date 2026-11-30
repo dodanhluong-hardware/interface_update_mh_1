@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261130-theme2" />
+  <link rel="stylesheet" href="./styles.css?v=20261130-ts1" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -592,7 +592,7 @@
           </div>
           <div class="card" id="cfg-card" hidden>
             <h3>Chép cấu hình âm thanh</h3>
-            <p class="system-note">Chép EQ nhạc, Dynamic EQ, DRC, Echo/Reverb và EQ mic giữa các máy bằng một đoạn chữ. Các mục Hệ thống (kiểu đường tiếng, âm lượng, tên, KC, chống hú...) giữ nguyên.</p>
+            <p class="system-note">Chép EQ nhạc, Dynamic EQ, DRC, Echo/Reverb, EQ mic và 4 hiệu ứng nhạc giữa các máy bằng một đoạn chữ. Các mục Hệ thống (kiểu đường tiếng, âm lượng, tên, KC, chống hú...) giữ nguyên.</p>
             <div class="tone-cal-actions"><button id="btn-cfg-export" type="button">Xuất cấu hình</button><button id="btn-cfg-import" type="button">Nhập cấu hình</button><button id="btn-cfg-undo" type="button" hidden>Hoàn tác</button></div>
             <textarea id="cfg-text" readonly hidden spellcheck="false"></textarea>
             <div id="cfg-import-row" hidden>
@@ -602,6 +602,7 @@
                 <label><input type="checkbox" data-cfg-group="drc" checked /> DRC</label>
                 <label><input type="checkbox" data-cfg-group="fx" checked /> Echo / Reverb</label>
                 <label><input type="checkbox" data-cfg-group="mic" checked /> EQ mic 1, 2</label>
+                <label><input type="checkbox" data-cfg-group="mfx" checked /> 4 hiệu ứng nhạc (Virtual Bass, Exciter, LLC, 3D)</label>
               </div>
               <div class="tone-cal-actions"><button id="btn-cfg-apply" type="button">Áp dụng</button></div>
             </div>
@@ -622,7 +623,7 @@
             </div>
             <p id="ext-msg" class="system-note" hidden></p>
             <div id="ext-unlocked" hidden>
-              <p class="system-note">Đã mở mục <strong>Núm chỉnh âm</strong> trong menu và ô <strong>Chép cấu hình âm thanh</strong> trong tab này.</p>
+              <p class="system-note">Đã mở mục <strong>Núm chỉnh âm</strong> trong menu.</p>
               <button id="btn-ext-lock" type="button">Khóa núm chỉnh âm</button>
             </div>
           </div>
@@ -654,6 +655,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261130-theme2"></script>
+  <script src="./app.js?v=20261130-ts1"></script>
 </body>
 </html>

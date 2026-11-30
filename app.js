@@ -3467,8 +3467,6 @@ function setExtUnlocked(on) {
   }
   if (toneTab) toneTab.hidden = !on;
   if (tonePanel) tonePanel.hidden = !on;
-  const cfgCard = document.getElementById('cfg-card');
-  if (cfgCard) cfgCard.hidden = !on;
   const entry = document.getElementById('ext-entry');
   const unlocked = document.getElementById('ext-unlocked');
   if (entry) entry.hidden = on;
@@ -3481,7 +3479,7 @@ function setExtUnlocked(on) {
 
 function tryExtUnlock() {
   if (!extCodeInput) return;
-  if (fxTryCode(extCodeInput.value) || gainTryCode(extCodeInput.value)) return;
+  if (fxTryCode(extCodeInput.value) || gainTryCode(extCodeInput.value) || cfgTryCode(extCodeInput.value)) return;
   const ok = extCodeHash(extCodeInput.value) === EXT_CODE_HASH;
   if (extMsg) {
     extMsg.hidden = ok;
@@ -4239,7 +4237,7 @@ const CFG_DRC_IDS = ['drc-pregain', 'drc-threshold', 'drc-ratio', 'drc-attack', 
 const CFG_FX_IDS = ['echo-level', 'echo-delay', 'echo-repeat', 'echo-mix',
   'rv-level', 'rv-pre-delay', 'rv-decay', 'rv-mix', 'rv-room', 'rv-damping'];
 const CFG_EQ_TYPES = ['PK', 'LS', 'HS', 'LP', 'HP', 'BP', 'NOTCH'];
-const CFG_GROUP_NAMES = { eq: 'EQ nhạc', dyn: 'Dynamic EQ', drc: 'DRC', fx: 'Echo/Reverb', mic: 'EQ mic' };
+const CFG_GROUP_NAMES = { eq: 'EQ nhạc', dyn: 'Dynamic EQ', drc: 'DRC', fx: 'Echo/Reverb', mic: 'EQ mic', mfx: '4 hiệu ứng nhạc' };
 let cfgUndo = null;
 let cfgBusy = false;
 
@@ -4431,10 +4429,11 @@ document.getElementById('btn-cfg-apply')?.addEventListener('click', async () => 
     document.getElementById('cfg-text').hidden = true;
     const notes = [`Đã nhập ${groups.map((g) => CFG_GROUP_NAMES[g]).join(', ')}.`];
     if (cfg.subSkipped) notes.push('Khác kiểu đường tiếng: giữ nguyên EQ Sub/Kênh 3.');
+    if (cfg.mfxSkipped) notes.push(cfg.mfxSkipped);
     if (cfg.clamped) notes.push(`Đã chỉnh ${cfg.clamped} giá trị vượt giới hạn.`);
     if (r.failed) notes.push(`${r.failed}/${r.total} gói chưa gửi được: kiểm tra kết nối rồi bấm Hoàn tác hoặc nhập lại.`);
     else notes.push('Bấm Lưu để ghi vào bộ nhớ thiết bị.');
-    cfgMsg(notes.join(' '), !!(r.failed || cfg.subSkipped || cfg.clamped));
+    cfgMsg(notes.join(' '), !!(r.failed || cfg.subSkipped || cfg.clamped || cfg.mfxSkipped));
   } finally {
     cfgSetBusy(false);
   }
@@ -5343,4 +5342,110 @@ function drawDynGraph() {
   ['input', 'rangesync'].forEach((ev) => dynCard?.addEventListener(ev, drawDynGraph));
   drawLlcGraph();
   drawDynGraph();
+}
+/* ===== 20261130: mã open-ts mở Chép cấu hình; chép thêm 4 hiệu ứng nhạc ===== */
+const CFG_CODE_HASH = 0xbd6b815c; // extCodeHash('open-ts')
+const CFG_STORE_KEY = 'spCfgUnlocked';
+
+function setCfgUnlocked(on) {
+  const card = document.getElementById('cfg-card');
+  if (card) card.hidden = !on;
+  try {
+    if (on) localStorage.setItem(CFG_STORE_KEY, '1'); else localStorage.removeItem(CFG_STORE_KEY);
+  } catch (_) { /* chỉ mở trong phiên này */ }
+  const entry = document.getElementById('ext-entry');
+  let row = document.getElementById('cfg-lock-row');
+  if (!row && entry) {
+    row = document.createElement('div');
+    row.id = 'cfg-lock-row';
+    row.innerHTML = '<p class="system-note">Đã mở <strong>Chép cấu hình âm thanh</strong> trong tab này.</p>'
+      + '<button type="button" id="btn-cfg-lock">Khóa chép cấu hình</button>';
+    entry.parentNode.insertBefore(row, document.getElementById('ext-unlocked'));
+    row.querySelector('button').addEventListener('click', () => setCfgUnlocked(false));
+  }
+  if (row) row.hidden = !on;
+}
+
+function cfgTryCode(text) {
+  if (extCodeHash(text) !== CFG_CODE_HASH) return false;
+  if (extCodeInput) extCodeInput.value = '';
+  if (extMsg) { extMsg.hidden = false; extMsg.textContent = 'Đã mở: Chép cấu hình âm thanh.'; }
+  setCfgUnlocked(true);
+  return true;
+}
+
+{
+  let start = false;
+  try { start = localStorage.getItem(CFG_STORE_KEY) === '1'; } catch (_) { /* bỏ qua */ }
+  setCfgUnlocked(start);
+}
+
+/* 4 hiệu ứng nhạc trong cấu hình: lưu đúng đơn vị gửi xuống mạch (ext id 0x20..0x51). */
+function cfgMfxFields() {
+  const out = [];
+  FX_DEFS.forEach((d) => {
+    out.push([d.on, 0, 1]);
+    (d.checks || []).forEach((c) => out.push([c.key, 0, 1]));
+    d.sliders.forEach((o) => out.push([o.key, o.min * (o.scale || 1), o.max * (o.scale || 1)]));
+  });
+  return out;
+}
+
+function cfgMfxReady() {
+  return connected && fxSupported() && !!extState && !!extState.fxOk;
+}
+
+{
+  const baseExport = exportSoundConfig;
+  exportSoundConfig = function () {
+    const cfg = baseExport();
+    if (extState && extState.fxOk) cfg.mfx = Object.fromEntries(cfgMfxFields().map(([k]) => [k, extState[k]]));
+    return cfg;
+  };
+
+  const baseParse = parseSoundConfig;
+  parseSoundConfig = function (text, groups) {
+    const res = baseParse(text, groups);
+    res.mfx = null;
+    if (!groups.includes('mfx')) return res;
+    const str = String(text || '').replace(/[“”„‟″]/g, '"').replace(/[‘’]/g, "'");
+    const raw = JSON.parse(str.slice(str.indexOf('{'), str.lastIndexOf('}') + 1)); // baseParse đã kiểm tra JSON
+    if (!raw.mfx || typeof raw.mfx !== 'object') {
+      res.mfxSkipped = 'Cấu hình này không có 4 hiệu ứng nhạc (xuất từ máy chưa hỗ trợ): giữ nguyên hiệu ứng.';
+      return res;
+    }
+    if (!cfgMfxReady()) {
+      res.mfxSkipped = 'Máy này chưa hỗ trợ hoặc chưa đọc xong 4 hiệu ứng nhạc: giữ nguyên hiệu ứng.';
+      return res;
+    }
+    const mfx = {};
+    cfgMfxFields().forEach(([k, lo, hi]) => {
+      const v = raw.mfx[k];
+      if (v === '' || v === null || typeof v === 'boolean' || !Number.isFinite(Number(v))) {
+        throw new Error('Cấu hình thiếu dữ liệu 4 hiệu ứng nhạc, không nhập');
+      }
+      const n = Math.round(Number(v));
+      if (n < lo || n > hi) res.clamped += 1;
+      mfx[k] = Math.max(lo, Math.min(hi, n));
+    });
+    res.mfx = mfx;
+    return res;
+  };
+
+  const baseApply = applySoundConfig;
+  applySoundConfig = async function (cfg) {
+    const r = await baseApply(cfg);
+    if (!cfg.mfx) return r;
+    const keys = Object.keys(cfg.mfx);
+    for (let i = 0; i < keys.length; i += 1) {
+      cfgMsg(`Đang gửi hiệu ứng ${i + 1}/${keys.length}...`);
+      if (!connected) { r.failed += keys.length - i; r.total += keys.length - i; break; }
+      const k = keys[i];
+      if (extState) extState[k] = cfg.mfx[k];
+      r.total += 1;
+      if (!(await sendTx(`ext:${EXT_ID[k]}:${cfg.mfx[k]}`))) r.failed += 1;
+    }
+    renderFxUi();
+    return r;
+  };
 }
