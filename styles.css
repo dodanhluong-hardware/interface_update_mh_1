@@ -4391,3 +4391,5 @@ html body .panel label .range-live-value { color: var(--ch) !important; -webkit-
 .geq-track input[type="range"]::-moz-range-thumb, .dyn-fader input[type="range"]::-moz-range-thumb { background: var(--ch) !important; }
 /* Màn hình hẹp (360 px): 5 cột nút F0–F8 tự co lại, không cắt mất F8. */
 @media (max-width: 760px) { .band-chip-row { grid-auto-columns: minmax(0, 1fr) !important; } .band-chip-row .band-chip { min-width: 0 !important; } }
+/* Nhạc tổng chỉnh được từ App (firmware -133): bỏ chặn kéo thả của bản "chỉ xem" cũ. */
+.oled-master-indicator input[type="range"]:not(:disabled) { pointer-events: auto; cursor: pointer; }
