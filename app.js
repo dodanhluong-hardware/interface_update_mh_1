@@ -2154,7 +2154,7 @@ function appendBlePacketCrc(packet) {
 }
 
 async function performTx(tag) {
-  const bootstrapConfigRead = (tag === 'config-get' || tag === 'capabilities-get')
+  const bootstrapConfigRead = (tag === 'config-get' || tag === 'capabilities-get' || tag === 'ext-get')
     && bleDevice?.gatt?.connected
     && bleRxCharacteristic
     && bleTxCharacteristic;
@@ -2183,7 +2183,8 @@ async function performTx(tag) {
     || packet[1] === DSP_CMD_SET_STARTUP_LEVELS
     || packet[1] === DSP_CMD_GET_CAPABILITIES
     || packet[1] === DSP_CMD_SET_TOPOLOGY
-    || packet[1] === 0x15; // SET_EXT_PARAM: keepalive gửi lặp lại
+    || packet[1] === 0x15 // SET_EXT_PARAM: keepalive gửi lặp lại
+    || packet[1] === 0x16; // GET_EXT
   if (!repeatableCommand && lastTxSignature === signature) {
     setTxStatus('SKIPDUP', 'warn');
     return true;
@@ -3452,7 +3453,7 @@ const extMsg = document.getElementById('ext-msg');
 
 function extCodeHash(text) {
   let hash = 0x811c9dc5;
-  new TextEncoder().encode(String(text).trim().toUpperCase()).forEach((byte) => {
+  new TextEncoder().encode(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').replace(/[\s\-_]/g, '').toUpperCase()).forEach((byte) => {
     hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
   });
   return hash;
@@ -3482,6 +3483,7 @@ function setExtUnlocked(on) {
 
 function tryExtUnlock() {
   if (!extCodeInput) return;
+  if (fxTryCode(extCodeInput.value)) return;
   const ok = extCodeHash(extCodeInput.value) === EXT_CODE_HASH;
   if (extMsg) {
     extMsg.hidden = ok;
@@ -4610,3 +4612,370 @@ function meterTick() {
 }
 setInterval(meterTick, METER_KEEPALIVE_MS);
 document.querySelectorAll('.tab[data-panel="system"]').forEach((tab) => tab.addEventListener('click', () => setTimeout(meterTick, 0)));
+/* ===== 20261130: Boost (nhạc 3 kênh, mic 1+2) + Nén mic chỉnh được =====
+ * Firmware có AUDIO_BLE_CAP_EXT_CONFIG: đọc bằng GET_EXT (0x16) -> event 0x8A,
+ * ghi bằng SET_EXT_PARAM (0x15). Thanh trượt tạo bằng JS để bộ xử lý chung
+ * của các input range không gửi nhầm gói. */
+const DSP_CMD_GET_EXT = 0x16;
+const DSP_EVENT_EXT_SNAPSHOT = 0x8a;
+const DSP_CAP_EXT_CONFIG = 1 << 7;
+const FX_EXT_ID = {
+  vbOn: 0x20, vbCut: 0x21, vbInt: 0x22, vbEnh: 0x23,
+  excOn: 0x30, excCut: 0x31, excDry: 0x32, excWet: 0x33,
+  llcOn: 0x40, llcThr: 0x41, llcGain: 0x42, llcAtk: 0x43, llcRel: 0x44,
+  tdOn: 0x50, tdInt: 0x51,
+};
+const EXT_ID = { musicBoost: 2, micBoost: 3, compOn: 0x10, compThr: 0x11, compRatio: 0x12, compAtk: 0x13, compRel: 0x14, compPre: 0x15, ...FX_EXT_ID };
+const MICCOMP_DEFAULT = { on: 1, thr: -1800, ratio: 6, atk: 1, rel: 220, pre: 194 };
+let extState = null;
+let extFxEarly = null;
+
+function extSupported() {
+  return !!(firmwareCapabilities & DSP_CAP_EXT_CONFIG);
+}
+
+function parseExtSnapshot(bytes) {
+  if (bytes.length < 20) return false;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes[3] === 1) {
+    // Trang 1 tới trước trang 0: giữ riêng, trang 0 sẽ gộp vào.
+    Object.assign(extState || (extFxEarly = {}), {
+      fxOk: true,
+      vbOn: bytes[4] & 1, vbEnh: (bytes[4] >> 1) & 1, excOn: (bytes[4] >> 2) & 1,
+      llcOn: (bytes[4] >> 3) & 1, tdOn: (bytes[4] >> 4) & 1,
+      vbInt: bytes[5], tdInt: bytes[6], excDry: bytes[7], excWet: bytes[8],
+      vbCut: v.getUint16(9, true), excCut: bytes[11] * 100,
+      llcThr: v.getInt16(12, true), llcGain: v.getInt16(14, true),
+      llcAtk: v.getUint16(16, true), llcRel: v.getUint16(18, true),
+    });
+    return !!extState;
+  }
+  if (bytes[3] !== 0) return false;
+  const fxKeep = extState && extState.fxOk ? Object.fromEntries(Object.keys(FX_EXT_ID).concat('fxOk').map((k) => [k, extState[k]])) : (extFxEarly || {});
+  extFxEarly = null;
+  extState = { ...fxKeep,
+    musicBoost: v.getInt16(4, true), micBoost: v.getInt16(6, true),
+    compOn: bytes[8], compRatio: bytes[9], compThr: v.getInt16(10, true),
+    compAtk: v.getUint16(12, true), compRel: v.getUint16(14, true),
+    compPre: v.getInt16(16, true), boostMax: v.getInt16(18, true) || 1200,
+  };
+  return true;
+}
+
+function sendExt(key, value, delay = 120) {
+  if (extState) extState[key] = value;
+  scheduleControlTx(`ext:${EXT_ID[key]}:${Math.round(value)}`, `ext:${key}`, delay);
+}
+
+function extSlider(host, opt) {
+  const wrap = document.createElement('label');
+  wrap.className = 'ext-slider';
+  wrap.innerHTML = `<span class="ext-slider-name">${opt.label}</span><input type="range" min="${opt.min}" max="${opt.max}" step="${opt.step}" /><span class="ext-slider-val"></span>`;
+  const input = wrap.querySelector('input');
+  const val = wrap.querySelector('.ext-slider-val');
+  const show = () => { val.textContent = opt.fmt(Number(input.value)); };
+  input.addEventListener('input', () => { show(); opt.onInput(Number(input.value)); });
+  host.appendChild(wrap);
+  return { set: (x) => { input.value = String(x); show(); }, input };
+}
+
+const extUi = {};
+
+function buildBoostBox() {
+  const box = document.getElementById('boost-box');
+  if (!box || box.childElementCount) return;
+  box.innerHTML = '<h4>Boost âm lượng</h4><div class="ext-sliders"></div>'
+    + '<p class="system-note boost-warn" hidden></p>'
+    + '<p class="system-note">Boost tăng độ to sau núm tổng; limiter ở cuối mỗi kênh chặn méo, nên mở càng cao tiếng càng bị nén. Bấm <strong>Lưu</strong> để giữ sau khi tắt nguồn.</p>';
+  const host = box.querySelector('.ext-sliders');
+  const fmtDb = (x) => `+${x.toFixed(1)} dB`;
+  extUi.musicBoost = extSlider(host, { label: 'Nhạc (3 kênh)', min: 0, max: 12, step: 0.5, fmt: fmtDb,
+    onInput: (x) => { sendExt('musicBoost', x * 100); renderBoostWarn(); } });
+  extUi.micBoost = extSlider(host, { label: 'Mic 1 + Mic 2', min: 0, max: 12, step: 0.5, fmt: fmtDb,
+    onInput: (x) => { sendExt('micBoost', x * 100); renderBoostWarn(); } });
+}
+
+function renderBoostWarn() {
+  const warn = document.querySelector('#boost-box .boost-warn');
+  if (!warn || !extState) return;
+  const parts = [];
+  if (extState.musicBoost > 0) parts.push(`Nhạc đang Boost +${(extState.musicBoost / 100).toFixed(1)} dB: loa và ampli chịu công suất cao hơn, nghe thử ở mức vừa trước khi mở to.`);
+  if (extState.micBoost > 0) parts.push(`Mic đang Boost +${(extState.micBoost / 100).toFixed(1)} dB: dễ hú (rít) khi đứng gần loa; hạ Boost hoặc bật Chống hú nếu bị hú.`);
+  warn.hidden = !parts.length;
+  warn.textContent = parts.join(' ');
+}
+
+function buildMicCompCard() {
+  const body = document.getElementById('miccomp-body');
+  if (!body || body.childElementCount) return;
+  body.innerHTML = '<label class="ext-check"><input type="checkbox" id="miccomp-on" /> Bật nén mic</label>'
+    + '<div class="ext-sliders"></div>'
+    + '<div class="tone-cal-actions"><button type="button" id="btn-miccomp-default">Về mặc định</button></div>'
+    + '<p class="system-note">Nén làm giọng đều hơn: nói nhỏ vẫn rõ, hát to không bị vọt. Mặc định giống bản firmware cũ (−18 dB, 6:1, 1 ms, 220 ms, +1.94 dB). Bấm <strong>Lưu</strong> để giữ.</p>';
+  const host = body.querySelector('.ext-sliders');
+  extUi.compThr = extSlider(host, { label: 'Ngưỡng', min: -60, max: 0, step: 1, fmt: (x) => `${x} dB`.replace('-', '−'), onInput: (x) => sendExt('compThr', x * 100) });
+  extUi.compRatio = extSlider(host, { label: 'Tỉ lệ', min: 1, max: 20, step: 1, fmt: (x) => `${x}:1`, onInput: (x) => sendExt('compRatio', x) });
+  extUi.compAtk = extSlider(host, { label: 'Attack', min: 1, max: 500, step: 1, fmt: (x) => `${x} ms`, onInput: (x) => sendExt('compAtk', x) });
+  extUi.compRel = extSlider(host, { label: 'Release', min: 10, max: 2000, step: 10, fmt: (x) => `${x} ms`, onInput: (x) => sendExt('compRel', x) });
+  extUi.compPre = extSlider(host, { label: 'Pregain', min: -12, max: 12, step: 0.1, fmt: (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)} dB`.replace('-', '−'), onInput: (x) => sendExt('compPre', x * 100) });
+  document.getElementById('miccomp-on').addEventListener('change', (e) => sendExt('compOn', e.target.checked ? 1 : 0, 0));
+  document.getElementById('btn-miccomp-default').addEventListener('click', () => {
+    const d = MICCOMP_DEFAULT;
+    [['compOn', d.on], ['compThr', d.thr], ['compRatio', d.ratio], ['compAtk', d.atk], ['compRel', d.rel], ['compPre', d.pre]]
+      .forEach(([k, v]) => sendExt(k, v, 0));
+    renderExtUi();
+  });
+}
+
+function renderExtUi() {
+  const unlocked = !document.getElementById('meter-card')?.hidden;
+  const ok = extSupported() && !!extState; // extState bị xoá khi mất kết nối
+  const box = document.getElementById('boost-box');
+  const card = document.getElementById('miccomp-card');
+  if (box) box.hidden = !(unlocked && ok);
+  if (card) card.hidden = !unlocked;
+  buildBoostBox();
+  buildMicCompCard();
+  const body = document.getElementById('miccomp-body');
+  let note = document.getElementById('miccomp-note');
+  if (!note && card) {
+    note = document.createElement('p');
+    note.id = 'miccomp-note';
+    note.className = 'system-note';
+    card.insertBefore(note, body);
+  }
+  if (note) {
+    note.hidden = ok;
+    note.textContent = !connected ? 'Kết nối thiết bị để chỉnh nén mic.'
+      : 'Firmware trên máy này chưa hỗ trợ chỉnh nén mic và Boost (cần bản VOL-BOOST-129 trở lên).';
+  }
+  if (body) body.hidden = !ok;
+  if (!extState) return;
+  extUi.musicBoost?.set(extState.musicBoost / 100);
+  extUi.micBoost?.set(extState.micBoost / 100);
+  extUi.compThr?.set(extState.compThr / 100);
+  extUi.compRatio?.set(extState.compRatio);
+  extUi.compAtk?.set(extState.compAtk);
+  extUi.compRel?.set(extState.compRel);
+  extUi.compPre?.set(extState.compPre / 100);
+  const on = document.getElementById('miccomp-on');
+  if (on) on.checked = !!extState.compOn;
+  renderBoostWarn();
+}
+
+{
+  const baseRx = handleBleRxNotification;
+  handleBleRxNotification = function (event) {
+    const value = event?.target?.value;
+    if (value?.byteLength >= 4) {
+      const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      if (bytes[0] === 0xa5 && bytes[1] === DSP_EVENT_EXT_SNAPSHOT) {
+        if (parseExtSnapshot(bytes)) renderExtUi();
+        return;
+      }
+      // Sau khi khôi phục mặc định, firmware đưa Boost / nén mic về mặc định: đọc lại.
+      if (bytes[0] === 0xa5 && bytes[1] === 0x80 && bytes[2] === DSP_CMD_RESET_DEFAULTS && bytes[3] === 0 && extSupported()) {
+        setTimeout(() => { if (connected) sendTx('ext-get'); }, 1500);
+      }
+    }
+    baseRx(event);
+  };
+  const baseBuild = buildBlePacket;
+  buildBlePacket = function (tag) {
+    if (tag === 'ext-get') { lastPacketError = ''; return Uint8Array.of(0xa5, DSP_CMD_GET_EXT); }
+    const m = /^ext:(\d+):(-?\d+)$/.exec(tag);
+    if (m) {
+      const v = Number(m[2]) & 0xffff;
+      lastPacketError = '';
+      return Uint8Array.of(0xa5, DSP_CMD_SET_EXT_PARAM, Number(m[1]), v & 0xff, v >> 8);
+    }
+    return baseBuild(tag);
+  };
+  const baseCaps = requestFirmwareCapabilities;
+  requestFirmwareCapabilities = async function (...args) {
+    const result = await baseCaps(...args);
+    if (extSupported()) await sendTx('ext-get');
+    else { extState = null; renderExtUi(); }
+    return result;
+  };
+  const baseSetExt = setExtUnlocked;
+  setExtUnlocked = function (on) {
+    baseSetExt(on);
+    renderExtUi();
+  };
+}
+{
+  const baseDisc = applyBleDisconnectedState;
+  applyBleDisconnectedState = function (...args) {
+    extState = null;
+    extFxEarly = null;
+    const r = baseDisc(...args);
+    renderExtUi();
+    return r;
+  };
+}
+renderExtUi();
+/* ===== 20261130: 4 hiệu ứng nhạc (Virtual Bass, Exciter, Low Level Compressor, 3D) =====
+ * Firmware VOL-FX-130: ext id 0x20..0x51, đọc ở trang 1 của event 0x8A.
+ * Mỗi hiệu ứng mở bằng mã riêng; mã "open-sp" mở cả 4 (không mở các mục SP8899).
+ * Trong code chỉ có hash của mã (extCodeHash), không có chữ gốc. */
+const FX_STORE_KEY = 'spFxUnlocked';
+const FX_CODE_HASHES = {
+  0x53ec213b: ['vb'], 0x8ccc5b77: ['exc'], 0xb023625d: ['llc'], 0x7a14aa3e: ['td'],
+  0xce64e05a: ['vb', 'exc', 'llc', 'td'],
+};
+const pct = (x) => `${x}%`;
+const FX_DEFS = [
+  { id: 'vb', title: 'Virtual Bass (bass ảo)', on: 'vbOn',
+    desc: 'Tạo hài âm của dải bass sâu để loa nhỏ nghe như có bass sâu hơn. Tần số cắt: phần bass dưới mức này được "dựng lại" bằng hài âm.',
+    checks: [{ key: 'vbEnh', label: 'Chế độ tăng cường' }],
+    sliders: [
+      { key: 'vbCut', label: 'Tần số cắt', min: 30, max: 300, step: 5, fmt: (x) => `${x} Hz` },
+      { key: 'vbInt', label: 'Cường độ', min: 0, max: 100, step: 1, fmt: pct }],
+    defaults: { vbEnh: 1, vbCut: 100, vbInt: 50 } },
+  { id: 'exc', title: 'Exciter (làm sáng tiếng)', on: 'excOn',
+    desc: 'Thêm hài âm cho dải cao phía trên tần số cắt, tiếng trong và "sáng" hơn. Mở Hài âm vừa phải để tránh chói.',
+    sliders: [
+      { key: 'excCut', label: 'Tần số cắt', min: 300, max: 10000, step: 100, fmt: (x) => (x >= 1000 ? `${(x / 1000).toFixed(1)} kHz` : `${x} Hz`) },
+      { key: 'excDry', label: 'Tiếng gốc', min: 0, max: 100, step: 1, fmt: pct },
+      { key: 'excWet', label: 'Hài âm', min: 0, max: 100, step: 1, fmt: pct }],
+    defaults: { excCut: 3000, excDry: 100, excWet: 30 } },
+  { id: 'llc', title: 'Low Level Compressor (nâng tiếng nhỏ)', on: 'llcOn',
+    desc: 'Nâng các đoạn nhạc nhỏ dưới ngưỡng lên, tối đa bằng Mức nâng; đoạn to giữ nguyên. Nghe nhỏ vẫn rõ chi tiết.',
+    sliders: [
+      { key: 'llcThr', label: 'Ngưỡng', min: -96, max: 0, step: 1, scale: 100, fmt: (x) => `${x} dB`.replace('-', '−') },
+      { key: 'llcGain', label: 'Mức nâng', min: 0, max: 48, step: 0.5, scale: 100, fmt: (x) => `+${x.toFixed(1)} dB` },
+      { key: 'llcAtk', label: 'Attack', min: 1, max: 500, step: 1, fmt: (x) => `${x} ms` },
+      { key: 'llcRel', label: 'Release', min: 10, max: 2000, step: 10, fmt: (x) => `${x} ms` }],
+    defaults: { llcThr: -4000, llcGain: 1200, llcAtk: 10, llcRel: 200 } },
+  { id: 'td', title: '3D (mở rộng âm trường)', on: 'tdOn',
+    desc: 'Mở rộng âm trường trái/phải cho nhạc stereo (không tác dụng với nguồn mono).',
+    sliders: [{ key: 'tdInt', label: 'Cường độ', min: 0, max: 100, step: 1, fmt: pct }],
+    defaults: { tdInt: 50 } },
+];
+const FX_NAMES = Object.fromEntries(FX_DEFS.map((d) => [d.id, d.title.replace(/ \(.*\)$/, '')]));
+let fxUnlocked = new Set();
+try { JSON.parse(localStorage.getItem(FX_STORE_KEY) || '[]').forEach((id) => { if (FX_NAMES[id]) fxUnlocked.add(id); }); } catch (_) { /* bỏ qua */ }
+const fxUi = {};
+
+function fxSave() {
+  try {
+    if (fxUnlocked.size) localStorage.setItem(FX_STORE_KEY, JSON.stringify([...fxUnlocked]));
+    else localStorage.removeItem(FX_STORE_KEY);
+  } catch (_) { /* chỉ mở trong phiên này */ }
+}
+
+const DSP_CAP_MUSIC_FX = 1 << 8;
+let fxRetry = 0;
+function fxSupported() {
+  return !!(firmwareCapabilities & DSP_CAP_MUSIC_FX);
+}
+
+function fxTryCode(text) {
+  const ids = FX_CODE_HASHES[extCodeHash(text)];
+  if (!ids) return false;
+  ids.forEach((id) => fxUnlocked.add(id));
+  fxSave();
+  if (extCodeInput) extCodeInput.value = '';
+  if (extMsg) { extMsg.hidden = false; extMsg.textContent = `Đã mở: ${ids.map((id) => FX_NAMES[id]).join(', ')}.`; }
+  renderFxUi();
+  return true;
+}
+
+function buildFxCards() {
+  const host = document.getElementById('fx-cards');
+  if (!host || host.childElementCount) return;
+  FX_DEFS.forEach((d) => {
+    const card = document.createElement('div');
+    card.className = 'card fx-card';
+    card.id = `fx-${d.id}-card`;
+    card.hidden = true;
+    card.innerHTML = `<h3>${d.title}</h3><p class="system-note fx-note"></p><div class="fx-body">`
+      + `<label class="ext-check"><input type="checkbox" class="fx-on" /> Bật</label>`
+      + (d.checks || []).map((c) => `<label class="ext-check"><input type="checkbox" data-fx-key="${c.key}" /> ${c.label}</label>`).join('')
+      + '<div class="ext-sliders"></div>'
+      + '<div class="tone-cal-actions"><button type="button" class="fx-default">Về mặc định</button></div>'
+      + `<p class="system-note">${d.desc} Bật nhiều hiệu ứng cùng lúc tốn CPU hơn; nếu tiếng bị rè hoặc ngắt quãng hãy tắt bớt. Bấm <strong>Lưu</strong> để giữ sau khi tắt nguồn.</p></div>`;
+    host.appendChild(card);
+    const ui = { card, sliders: {}, checks: {} };
+    const sliderHost = card.querySelector('.ext-sliders');
+    d.sliders.forEach((o) => {
+      const scale = o.scale || 1;
+      ui.sliders[o.key] = { scale, ...extSlider(sliderHost, { ...o, onInput: (x) => sendExt(o.key, x * scale) }) };
+    });
+    ui.on = card.querySelector('.fx-on');
+    ui.on.addEventListener('change', (e) => sendExt(d.on, e.target.checked ? 1 : 0, 0));
+    card.querySelectorAll('[data-fx-key]').forEach((box) => {
+      ui.checks[box.dataset.fxKey] = box;
+      box.addEventListener('change', (e) => sendExt(box.dataset.fxKey, e.target.checked ? 1 : 0, 0));
+    });
+    card.querySelector('.fx-default').addEventListener('click', () => {
+      Object.entries(d.defaults).forEach(([k, v]) => sendExt(k, v, 0));
+      renderFxUi();
+    });
+    fxUi[d.id] = ui;
+  });
+}
+
+function renderFxUi() {
+  buildFxCards();
+  // Ô nhập mã luôn hiện để nhập thêm mã hiệu ứng sau khi đã mở SP8899.
+  const entry = document.getElementById('ext-entry');
+  if (entry) entry.hidden = false;
+  let lockRow = document.getElementById('fx-lock-row');
+  if (!lockRow && entry) {
+    lockRow = document.createElement('div');
+    lockRow.id = 'fx-lock-row';
+    lockRow.innerHTML = '<p class="system-note" id="fx-lock-text"></p><button type="button" id="btn-fx-lock">Khóa hiệu ứng</button>';
+    entry.parentNode.insertBefore(lockRow, document.getElementById('ext-unlocked'));
+    lockRow.querySelector('button').addEventListener('click', () => { fxUnlocked.clear(); fxSave(); renderFxUi(); });
+  }
+  if (lockRow) {
+    lockRow.hidden = !fxUnlocked.size;
+    lockRow.querySelector('#fx-lock-text').textContent = `Đã mở hiệu ứng: ${[...fxUnlocked].map((id) => FX_NAMES[id]).join(', ')} (ô bên dưới).`;
+  }
+  const ok = extSupported() && !!extState && !!extState.fxOk;
+  const noteText = !connected ? 'Kết nối thiết bị để chỉnh hiệu ứng.'
+    : !fxSupported() ? 'Firmware trên máy này chưa hỗ trợ hiệu ứng này (cần bản VOL-FX-131 trở lên).'
+      : 'Đang đọc thông số hiệu ứng từ máy...';
+  FX_DEFS.forEach((d) => {
+    const ui = fxUi[d.id];
+    if (!ui) return;
+    ui.card.hidden = !fxUnlocked.has(d.id);
+    const note = ui.card.querySelector('.fx-note');
+    note.hidden = ok;
+    note.textContent = noteText;
+    ui.card.querySelector('.fx-body').hidden = !ok;
+    if (!ok) return;
+    ui.on.checked = !!extState[d.on];
+    Object.entries(ui.checks).forEach(([k, box]) => { box.checked = !!extState[k]; });
+    Object.entries(ui.sliders).forEach(([k, sl]) => sl.set(extState[k] / sl.scale));
+  });
+}
+
+{
+  const baseRenderExt = renderExtUi;
+  renderExtUi = function (...args) {
+    const r = baseRenderExt(...args);
+    renderFxUi();
+    return r;
+  };
+  const baseParse = parseExtSnapshot;
+  parseExtSnapshot = function (bytes) {
+    if (!extState) fxRetry = 0; // kết nối mới
+    const r = baseParse(bytes);
+    if (r && bytes[3] === 0 && fxSupported() && !extState.fxOk) {
+      // Máy có hiệu ứng nhưng chưa thấy trang 1: hỏi lại (tối đa 3 lần).
+      setTimeout(() => {
+        if (connected && extState && !extState.fxOk && fxRetry < 3) { fxRetry++; sendTx('ext-get'); }
+      }, 1000);
+    }
+    return r;
+  };
+  const baseSetExt2 = setExtUnlocked;
+  setExtUnlocked = function (on) {
+    if (!on) { fxUnlocked.clear(); fxSave(); } // "Khóa lại" khóa luôn hiệu ứng
+    baseSetExt2(on);
+  };
+}
+renderFxUi();

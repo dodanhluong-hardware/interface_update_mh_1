@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261130-cpu" />
+  <link rel="stylesheet" href="./styles.css?v=20261130-fx3" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -135,75 +135,6 @@
             </div>
           </details>
 
-          <details class="card">
-            <summary>EQ động: tự cân bass/treble theo bài nhạc</summary>
-            <div class="dynamics-wrap">
-              <div class="dyn-card dyn-card-eq">
-                <div class="dsp-runtime-header">
-                  <span>Bật / tắt EQ động (dùng chung cho tiếng nhạc)</span>
-                  <button id="dyn-eq-toggle" class="tiny-toggle" type="button" aria-pressed="true" aria-label="Bật tắt Dynamic EQ">
-                    <span class="tiny-toggle-knob" aria-hidden="true"></span>
-                  </button>
-                </div>
-                <p class="dyn-eq-note">Mạch đo độ lớn của <b>bài nhạc</b>: đoạn nhỏ hơn <b>Mốc nhạc nhỏ</b> dùng mức “khi nhạc nhỏ”, đoạn to hơn <b>Mốc nhạc to</b> dùng mức “khi nhạc to”, quanh <b>Mốc bình thường</b> giữ nguyên. Không phụ thuộc núm âm lượng.</p>
-                <div class="dyn-faders dyn-faders-wide">
-                  <label class="dyn-fader"><span>Tần số bass (Low Shelf)</span><div class="dyn-fader-rail"><input id="dyn-low-freq" type="range" min="50" max="500" value="100" data-unit="Hz" /></div></label>
-                  <label class="dyn-fader"><span>Tần số treble (High Shelf)</span><div class="dyn-fader-rail"><input id="dyn-high-freq" type="range" min="2000" max="12000" value="8000" data-unit="Hz" /></div></label>
-                  <label class="dyn-fader"><span>Bass khi nhạc nhỏ</span><div class="dyn-fader-rail"><input id="dyn-low-bass" type="range" min="-18" max="18" step="0.5" value="3" data-unit="dB" /></div></label>
-                  <label class="dyn-fader"><span>Treble khi nhạc nhỏ</span><div class="dyn-fader-rail"><input id="dyn-low-treble" type="range" min="-18" max="18" step="0.5" value="2" data-unit="dB" /></div></label>
-                  <label class="dyn-fader"><span>Bass khi nhạc to</span><div class="dyn-fader-rail"><input id="dyn-high-bass" type="range" min="-18" max="18" step="0.5" value="-1" data-unit="dB" /></div></label>
-                  <label class="dyn-fader"><span>Treble khi nhạc to</span><div class="dyn-fader-rail"><input id="dyn-high-treble" type="range" min="-18" max="18" step="0.5" value="-2" data-unit="dB" /></div></label>
-                  <label class="dyn-fader"><span>Mốc nhạc nhỏ</span><div class="dyn-fader-rail"><input id="dyn-th-low" type="range" min="-90" max="0" value="-45" data-unit="dB" /></div></label>
-                  <label class="dyn-fader"><span>Mốc bình thường</span><div class="dyn-fader-rail"><input id="dyn-th-normal" type="range" min="-90" max="0" value="-24" data-unit="dB" /></div></label>
-                  <label class="dyn-fader"><span>Mốc nhạc to</span><div class="dyn-fader-rail"><input id="dyn-th-high" type="range" min="-90" max="0" value="-8" data-unit="dB" /></div></label>
-                  <label class="dyn-fader"><span>Tốc độ bù (Attack)</span><div class="dyn-fader-rail"><input id="dyn-attack" type="range" min="1" max="500" value="80" data-unit="ms" /></div></label>
-                  <label class="dyn-fader"><span>Tốc độ trả (Release)</span><div class="dyn-fader-rail"><input id="dyn-release" type="range" min="10" max="2000" value="500" data-unit="ms" /></div></label>
-                </div>
-              </div>
-            </div>
-          </details>
-
-          <details class="card">
-            <summary>Nén Stereo toàn dải (DRC)</summary>
-            <div class="dynamics-wrap">
-              <div class="dyn-card">
-                <div class="dsp-runtime-header">
-                  <span>Tự động điều chỉnh độ nén đồng thời cho kênh trái và phải</span>
-                  <button id="drc-toggle" class="tiny-toggle" type="button" aria-pressed="true" aria-label="Bật tắt DRC">
-                    <span class="tiny-toggle-knob" aria-hidden="true"></span>
-                  </button>
-                </div>
-                <div class="drc-layout">
-                  <div class="drc-graph" id="drc-graph">
-                    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-                      <line class="drc-axis" x1="10" y1="90" x2="10" y2="10"></line>
-                      <line class="drc-axis" x1="10" y1="90" x2="92" y2="90"></line>
-                      <text class="drc-label" x="11.8" y="13.5">dB Out</text>
-                      <text class="drc-label" x="80.5" y="88.2">dB In</text>
-                      <text class="drc-tick drc-tick-x" x="16" y="88">-80</text>
-                      <text class="drc-tick drc-tick-x" x="32" y="88">-60</text>
-                      <text class="drc-tick drc-tick-x" x="48" y="88">-40</text>
-                      <text class="drc-tick drc-tick-x" x="64" y="88">-20</text>
-                      <text class="drc-tick drc-tick-x" x="80" y="88">0</text>
-                      <text class="drc-tick drc-tick-y" x="8" y="75">-60</text>
-                      <text class="drc-tick drc-tick-y" x="8" y="58">-40</text>
-                      <text class="drc-tick drc-tick-y" x="8" y="41">-20</text>
-                      <text class="drc-tick drc-tick-y" x="8" y="24">0</text>
-                      <line class="drc-ref" x1="10" y1="90" x2="92" y2="10"></line>
-                      <polyline id="drc-curve" points="10,90 92,10"></polyline>
-                    </svg>
-                  </div>
-                  <div class="drc-controls">
-                    <label>Tiền khuếch đại (PreGain, dB)<input id="drc-pregain" type="number" min="-12" max="12" step="1" value="0"></label>
-                    <label>Ngưỡng (Threshold, dB)<input id="drc-threshold" type="number" min="-90" max="0" step="1" value="-6"></label>
-                    <label>Tỷ lệ nén (Ratio :1)<input id="drc-ratio" type="number" min="1" max="20" step="1" value="4"></label>
-                    <label>Tấn công (Attack, ms)<input id="drc-attack" type="number" min="1" max="500" step="1" value="10"></label>
-                    <label>Nhả (Release, ms)<input id="drc-release" type="number" min="10" max="2000" step="1" value="250"></label>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </details>
 
         </div>
       </section>
@@ -255,7 +186,7 @@
           </details>
 
           <div class="card shared-dsp-note">
-            EQ động và DRC xử lý tín hiệu nhạc dùng chung trước khi định tuyến. Điều chỉnh tại mục Kênh 1.
+            EQ động và DRC xử lý tín hiệu nhạc dùng chung cho cả 3 kênh trước khi định tuyến. Điều chỉnh tại mục Hệ thống.
           </div>
 
         </div>
@@ -445,6 +376,7 @@
             </div>
           </details>
         </div>
+        <div class="card" id="miccomp-card" hidden><h3>Nén mic (DRC)</h3><div id="miccomp-body"></div></div>
       </section>
 
       <section class="panel" id="system">
@@ -520,11 +452,84 @@
             <p id="cfg-msg" class="system-note" role="status" hidden></p>
           </div>
 
+          <details class="card">
+            <summary>EQ động: tự cân bass/treble theo bài nhạc</summary>
+            <div class="dynamics-wrap">
+              <div class="dyn-card dyn-card-eq">
+                <div class="dsp-runtime-header">
+                  <span>Bật / tắt EQ động (dùng chung cho tiếng nhạc)</span>
+                  <button id="dyn-eq-toggle" class="tiny-toggle" type="button" aria-pressed="true" aria-label="Bật tắt Dynamic EQ">
+                    <span class="tiny-toggle-knob" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <p class="dyn-eq-note">Mạch đo độ lớn của <b>bài nhạc</b>: đoạn nhỏ hơn <b>Mốc nhạc nhỏ</b> dùng mức “khi nhạc nhỏ”, đoạn to hơn <b>Mốc nhạc to</b> dùng mức “khi nhạc to”, quanh <b>Mốc bình thường</b> giữ nguyên. Không phụ thuộc núm âm lượng.</p>
+                <div class="dyn-faders dyn-faders-wide">
+                  <label class="dyn-fader"><span>Tần số bass (Low Shelf)</span><div class="dyn-fader-rail"><input id="dyn-low-freq" type="range" min="50" max="500" value="100" data-unit="Hz" /></div></label>
+                  <label class="dyn-fader"><span>Tần số treble (High Shelf)</span><div class="dyn-fader-rail"><input id="dyn-high-freq" type="range" min="2000" max="12000" value="8000" data-unit="Hz" /></div></label>
+                  <label class="dyn-fader"><span>Bass khi nhạc nhỏ</span><div class="dyn-fader-rail"><input id="dyn-low-bass" type="range" min="-18" max="18" step="0.5" value="3" data-unit="dB" /></div></label>
+                  <label class="dyn-fader"><span>Treble khi nhạc nhỏ</span><div class="dyn-fader-rail"><input id="dyn-low-treble" type="range" min="-18" max="18" step="0.5" value="2" data-unit="dB" /></div></label>
+                  <label class="dyn-fader"><span>Bass khi nhạc to</span><div class="dyn-fader-rail"><input id="dyn-high-bass" type="range" min="-18" max="18" step="0.5" value="-1" data-unit="dB" /></div></label>
+                  <label class="dyn-fader"><span>Treble khi nhạc to</span><div class="dyn-fader-rail"><input id="dyn-high-treble" type="range" min="-18" max="18" step="0.5" value="-2" data-unit="dB" /></div></label>
+                  <label class="dyn-fader"><span>Mốc nhạc nhỏ</span><div class="dyn-fader-rail"><input id="dyn-th-low" type="range" min="-90" max="0" value="-45" data-unit="dB" /></div></label>
+                  <label class="dyn-fader"><span>Mốc bình thường</span><div class="dyn-fader-rail"><input id="dyn-th-normal" type="range" min="-90" max="0" value="-24" data-unit="dB" /></div></label>
+                  <label class="dyn-fader"><span>Mốc nhạc to</span><div class="dyn-fader-rail"><input id="dyn-th-high" type="range" min="-90" max="0" value="-8" data-unit="dB" /></div></label>
+                  <label class="dyn-fader"><span>Tốc độ bù (Attack)</span><div class="dyn-fader-rail"><input id="dyn-attack" type="range" min="1" max="500" value="80" data-unit="ms" /></div></label>
+                  <label class="dyn-fader"><span>Tốc độ trả (Release)</span><div class="dyn-fader-rail"><input id="dyn-release" type="range" min="10" max="2000" value="500" data-unit="ms" /></div></label>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details class="card">
+            <summary>Nén Stereo toàn dải (DRC)</summary>
+            <div class="dynamics-wrap">
+              <div class="dyn-card">
+                <div class="dsp-runtime-header">
+                  <span>Tự động điều chỉnh độ nén đồng thời cho kênh trái và phải</span>
+                  <button id="drc-toggle" class="tiny-toggle" type="button" aria-pressed="true" aria-label="Bật tắt DRC">
+                    <span class="tiny-toggle-knob" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="drc-layout">
+                  <div class="drc-graph" id="drc-graph">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                      <line class="drc-axis" x1="10" y1="90" x2="10" y2="10"></line>
+                      <line class="drc-axis" x1="10" y1="90" x2="92" y2="90"></line>
+                      <text class="drc-label" x="11.8" y="13.5">dB Out</text>
+                      <text class="drc-label" x="80.5" y="88.2">dB In</text>
+                      <text class="drc-tick drc-tick-x" x="16" y="88">-80</text>
+                      <text class="drc-tick drc-tick-x" x="32" y="88">-60</text>
+                      <text class="drc-tick drc-tick-x" x="48" y="88">-40</text>
+                      <text class="drc-tick drc-tick-x" x="64" y="88">-20</text>
+                      <text class="drc-tick drc-tick-x" x="80" y="88">0</text>
+                      <text class="drc-tick drc-tick-y" x="8" y="75">-60</text>
+                      <text class="drc-tick drc-tick-y" x="8" y="58">-40</text>
+                      <text class="drc-tick drc-tick-y" x="8" y="41">-20</text>
+                      <text class="drc-tick drc-tick-y" x="8" y="24">0</text>
+                      <line class="drc-ref" x1="10" y1="90" x2="92" y2="10"></line>
+                      <polyline id="drc-curve" points="10,90 92,10"></polyline>
+                    </svg>
+                  </div>
+                  <div class="drc-controls">
+                    <label>Tiền khuếch đại (PreGain, dB)<input id="drc-pregain" type="number" min="-12" max="12" step="1" value="0"></label>
+                    <label>Ngưỡng (Threshold, dB)<input id="drc-threshold" type="number" min="-90" max="0" step="1" value="-6"></label>
+                    <label>Tỷ lệ nén (Ratio :1)<input id="drc-ratio" type="number" min="1" max="20" step="1" value="4"></label>
+                    <label>Tấn công (Attack, ms)<input id="drc-attack" type="number" min="1" max="500" step="1" value="10"></label>
+                    <label>Nhả (Release, ms)<input id="drc-release" type="number" min="10" max="2000" step="1" value="250"></label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div id="fx-cards"></div>
+
           <div class="card" id="meter-card" hidden>
             <h3>Mức ra 3 kênh</h3>
             <p id="meter-note" class="system-note" role="status">Mở mục này khi đã kết nối để xem mức ra.</p>
             <div id="meter-rows" class="meter-rows"></div>
             <p id="meter-cpu" class="system-note" hidden></p>
+            <div id="boost-box" class="boost-box" hidden></div>
             <p class="system-note"><strong>Mức đặt</strong> = núm nhạc tổng + âm lượng riêng của kênh (sau này cộng thêm Boost); 0 dB là mức to nhất hiện tại, đứng yên khi không chỉnh. <strong>Ra</strong> là mức tín hiệu thật ngay trước DAC theo nhạc (dBFS, 0 là trần; chạm trần sẽ méo, chấm đỏ sáng). <strong>Limiter</strong> là số dB bộ chống méo đang ghì (chế độ 3 kênh).</p>
           </div>
 
@@ -656,6 +661,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261130-cpu"></script>
+  <script src="./app.js?v=20261130-fx3"></script>
 </body>
 </html>

@@ -4245,3 +4245,15 @@ body.cfg-busy .layout { pointer-events: none; opacity: 0.72; }
 .meter-clip { width: 10px; height: 10px; border-radius: 50%; background: rgba(127, 127, 127, 0.3); flex: none; }
 .meter-clip.on { background: #e5484d; }
 .meter-lim { color: #e6a23c; }
+
+#boost-box[hidden], #miccomp-card[hidden], #miccomp-body[hidden], #miccomp-note[hidden], .boost-warn[hidden] { display: none !important; }
+.boost-box { margin-top: 12px; border-top: 1px solid rgba(127, 127, 127, 0.2); padding-top: 8px; }
+.boost-box h4 { margin: 4px 0 6px; }
+.ext-sliders { display: grid; gap: 8px; margin: 6px 0; }
+.ext-slider { display: grid; grid-template-columns: 110px 1fr 72px; align-items: center; gap: 8px; }
+.ext-slider-val { text-align: right; font-variant-numeric: tabular-nums; }
+.ext-check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.boost-warn { color: #c2410c; }
+@media (max-width: 480px) { .ext-slider { grid-template-columns: 90px 1fr 64px; } }
+/* 20261130: EQ động + DRC chuyển sang Hệ thống, chiếm hết bề ngang như ở tab Kênh */
+#system details.card { grid-column: 1 / -1; }
