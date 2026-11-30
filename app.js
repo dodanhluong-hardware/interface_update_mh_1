@@ -5094,3 +5094,253 @@ function gainTryCode(text) {
   try { start = localStorage.getItem(GAIN_STORE_KEY) === '1'; } catch (_) { /* bỏ qua */ }
   setGainUnlocked(start);
 }
+/* ===== 20261130 theme2: thanh trượt tô màu, nút −/+, gõ số, đồ thị minh hoạ ===== */
+const RANGE_VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+
+/* --a/--b: đoạn tô màu trên thanh; thanh có cả âm và dương thì tô từ mốc 0. */
+function rangeFill(el) {
+  const min = Number(el.min || 0);
+  const max = Number(el.max || 100);
+  const span = max - min || 1;
+  const pct = Math.max(0, Math.min(100, ((Number(RANGE_VALUE.get.call(el)) - min) / span) * 100));
+  const zero = min < 0 && max > 0 ? (-min / span) * 100 : 0;
+  el.style.setProperty('--a', `${Math.min(zero, pct)}%`);
+  el.style.setProperty('--b', `${Math.max(zero, pct)}%`);
+}
+
+function rangeCommit(el, v) {
+  if (el.disabled || !Number.isFinite(v)) return;
+  const min = Number(el.min || 0);
+  const max = Number(el.max || 100);
+  const step = Number(el.step) || 1;
+  const n = Number(Math.min(max, Math.max(min, Math.round((v - min) / step) * step + min)).toFixed(4));
+  if (Number(el.value) === n) return;
+  el.value = String(n);
+  // đi qua đúng đường gửi gói như khi kéo tay
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function rangeStepBtn(el, dir) {
+  // span chứ không phải button: button nằm trong <label> sẽ thành "control" của label
+  const b = document.createElement('span');
+  b.className = 'range-step';
+  b.setAttribute('role', 'button');
+  b.tabIndex = 0;
+  b.setAttribute('aria-label', dir < 0 ? 'Giảm một nấc' : 'Tăng một nấc');
+  b.textContent = dir < 0 ? '−' : '+';
+  const go = (e) => { e.preventDefault(); rangeCommit(el, Number(el.value) + dir * (Number(el.step) || 1)); };
+  b.addEventListener('click', go);
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+  return b;
+}
+
+function rangeHook(el) {
+  if (el._rangeHook) return;
+  el._rangeHook = true;
+  // giá trị đặt từ code (đồng bộ từ mạch) cũng cập nhật phần tô màu và đồ thị
+  Object.defineProperty(el, 'value', {
+    configurable: true,
+    get() { return RANGE_VALUE.get.call(this); },
+    set(x) {
+      RANGE_VALUE.set.call(this, x);
+      rangeFill(this);
+      this.dispatchEvent(new Event('rangesync', { bubbles: true }));
+    },
+  });
+  el.addEventListener('input', () => rangeFill(el));
+  rangeFill(el);
+  if (el.closest('.dyn-fader, .geq-track, .range-row')) return; // fader dọc giữ nguyên kiểu bàn mixer
+  const row = document.createElement('span');
+  row.className = 'range-row';
+  el.parentNode.insertBefore(row, el);
+  row.append(rangeStepBtn(el, -1), el, rangeStepBtn(el, 1));
+}
+
+new MutationObserver((list) => {
+  list.forEach((m) => {
+    if (m.type === 'attributes') {
+      if (m.target.matches?.('input[type="range"]')) rangeFill(m.target);
+      return;
+    }
+    m.addedNodes.forEach((n) => {
+      if (n.nodeType !== 1) return;
+      if (n.matches('input[type="range"]')) rangeHook(n);
+      n.querySelectorAll('input[type="range"]').forEach(rangeHook);
+    });
+  });
+}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['min', 'max'] });
+document.querySelectorAll('input[type="range"]').forEach(rangeHook);
+
+/* Chạm vào con số cạnh thanh trượt để gõ giá trị. */
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest?.('.range-live-value, .ext-slider-val');
+  if (!chip) return;
+  if (chip.querySelector('.range-type-box')) {
+    if (e.target.closest('.range-type-box')) e.preventDefault(); // không để <label> chuyển focus sang thanh
+    return;
+  }
+  const el = chip.closest('label')?.querySelector('input[type="range"]');
+  if (!el || el.disabled) return;
+  e.preventDefault();
+  const box = document.createElement('input');
+  box.type = 'number';
+  box.className = 'range-type-box';
+  box.inputMode = 'decimal';
+  box.min = el.min;
+  box.max = el.max;
+  box.step = el.step || '1';
+  box.value = el.value;
+  const old = chip.textContent;
+  chip.textContent = '';
+  chip.appendChild(box);
+  box.focus();
+  box.select();
+  let done = false;
+  const finish = (ok) => {
+    if (done) return;
+    done = true;
+    const raw = box.value;
+    box.remove();
+    chip.textContent = old;
+    if (ok && raw !== '') rangeCommit(el, Number(raw));
+  };
+  box.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+    if (ev.key === 'Escape') finish(false);
+  });
+  box.addEventListener('blur', () => finish(true));
+});
+
+/* EQ: điểm vừa kéo / hàng vừa chạm trong bảng được tô sáng cả hai phía. */
+const eqSelected = {};
+function eqMarkSelected(t) {
+  const b = eqSelected[t];
+  document.querySelectorAll(`#eq-points-${t} .eq-point-core`).forEach((c) => c.classList.toggle('selected', b != null && c.dataset.band === String(b)));
+  document.querySelectorAll(`#eq-table-body-${t} .eq-table-row`).forEach((r) => r.classList.toggle('selected', b != null && r.dataset.rowBand === String(b)));
+}
+['l', 'r', 'sub', 'mic1', 'mic2'].forEach((t) => {
+  document.getElementById(`eq-points-${t}`)?.closest('svg')?.addEventListener('pointerdown', (e) => {
+    const hit = e.target.closest?.('.eq-point-hit');
+    if (hit?.dataset.band) { eqSelected[t] = Number(hit.dataset.band); eqMarkSelected(t); }
+  }, true);
+  document.getElementById(`eq-table-body-${t}`)?.addEventListener('focusin', (e) => {
+    const row = e.target.closest('.eq-table-row');
+    if (row) { eqSelected[t] = Number(row.dataset.rowBand); eqMarkSelected(t); }
+  });
+});
+{
+  const baseLine = renderEqLine;
+  renderEqLine = function (target, ...rest) {
+    const r = baseLine(target, ...rest);
+    eqMarkSelected(target);
+    return r;
+  };
+  const baseRows = renderPreampRows;
+  renderPreampRows = function (side, ...rest) {
+    const r = baseRows(side, ...rest);
+    eqMarkSelected(side ?? 'l');
+    return r;
+  };
+  // nhãn tần số cuối (20k) không bị cắt ở mép phải
+  const baseAxis = renderFreqAxis;
+  renderFreqAxis = function (side = 'l') {
+    baseAxis(side);
+    const row = document.querySelector(`.freq-row[data-side="${side}"]`) || document.querySelector(`#ch-${side} .freq-row`);
+    const shown = row ? [...row.querySelectorAll('span')].filter((s) => s.style.display !== 'none') : [];
+    const last = shown[shown.length - 1];
+    if (last && parseFloat(last.style.left) > 95) last.style.transform = 'translateX(-100%)';
+  };
+}
+['l', 'r', 'sub', 'mic1', 'mic2'].forEach((t) => { try { renderEqLine(t); } catch (_) { /* kênh không có trong bản này */ } });
+
+/* Thanh đo mức ra: xanh / vàng / đỏ theo mức đỉnh. */
+{
+  const baseMeter = renderOutputMeter;
+  renderOutputMeter = function (...args) {
+    const r = baseMeter(...args);
+    const lv = Date.now() - meterState.levelsAt < METER_STALE_MS ? meterState.levels : null;
+    document.querySelectorAll('#meter-rows .meter-row').forEach((row, i) => {
+      const pk = lv ? meterDb(lv.peak[i] / 32768) : -Infinity;
+      const fill = row.querySelector('.meter-fill');
+      fill.classList.toggle('z-ok', pk < -6);
+      fill.classList.toggle('z-warn', pk >= -6 && pk < -1);
+      fill.classList.toggle('z-bad', pk >= -1);
+    });
+    return r;
+  };
+}
+
+/* Đồ thị minh hoạ nhỏ: khung 320×170, toạ độ dB tuyến tính. */
+function miniGraphBox(host, before) {
+  let box = host.querySelector(':scope > .mini-graph');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'mini-graph';
+    host.insertBefore(box, before || null);
+  }
+  return box;
+}
+
+function miniAxes(W, H, P, xs, ys, X, Y, xName, yName) {
+  return xs.map((v) => `<line class="mg-grid" x1="${X(v)}" y1="${P.t}" x2="${X(v)}" y2="${H - P.b}"/><text x="${X(v)}" y="${H - P.b + 13}" text-anchor="middle">${v}</text>`).join('')
+    + ys.map((v) => `<line class="mg-grid" x1="${P.l}" y1="${Y(v)}" x2="${W - P.r}" y2="${Y(v)}"/><text x="${P.l - 5}" y="${Number(Y(v)) + 3.5}" text-anchor="end">${v > 0 ? '+' : ''}${v}</text>`).join('')
+    + `<text x="${W - P.r}" y="${H - 2}" text-anchor="end">${xName}</text><text x="${P.l}" y="${P.t - 2}" text-anchor="start">${yName}</text>`;
+}
+
+function drawLlcGraph() {
+  const ui = fxUi.llc;
+  if (!ui) return;
+  const body = ui.card.querySelector('.fx-body');
+  const box = miniGraphBox(body, body.querySelector('.ext-sliders'));
+  const thr = Number(ui.sliders.llcThr.input.value);
+  const gain = Number(ui.sliders.llcGain.input.value);
+  const W = 320; const H = 178; const P = { l: 34, r: 10, t: 14, b: 26 };
+  const X = (db) => (P.l + ((db + 96) / 96) * (W - P.l - P.r)).toFixed(1);
+  const Y = (db) => (P.t + (1 - (db + 96) / 96) * (H - P.t - P.b)).toFixed(1);
+  const pts = [];
+  for (let i = -96; i <= 0; i += 1) pts.push(`${X(i)},${Y(i < thr ? Math.min(i + gain, thr) : i)}`);
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Đường vào ra của Low Level Compressor">`
+    + miniAxes(W, H, P, [-96, -72, -48, -24, 0], [-96, -72, -48, -24, 0], X, Y, 'Vào (dB)', 'Ra (dB)')
+    + `<line class="mg-ref" x1="${X(-96)}" y1="${Y(-96)}" x2="${X(0)}" y2="${Y(0)}"/>`
+    + `<line class="mg-mark" x1="${X(thr)}" y1="${P.t}" x2="${X(thr)}" y2="${H - P.b}"/>`
+    + `<polyline class="mg-curve" points="${pts.join(' ')}"/>`
+    + `<text class="mg-label" x="${X(thr) - 4}" y="${P.t + 10}" text-anchor="end">Ngưỡng ${thr} dB</text></svg>`
+    + `<p class="mini-graph-cap">Minh hoạ: nhạc nhỏ hơn ngưỡng được nâng lên, tối đa +${gain.toFixed(1)} dB; nét đứt là khi không xử lý.</p>`;
+}
+
+function drawDynGraph() {
+  const card = document.querySelector('.dyn-card-eq');
+  if (!card) return;
+  const v = (id) => Number(document.getElementById(id)?.value ?? 0);
+  const thL = v('dyn-th-low'); const thN = v('dyn-th-normal'); const thH = v('dyn-th-high');
+  const gainAt = (lo, hi) => (x) => {
+    if (x <= thL) return lo;
+    if (x < thN) return lo * ((thN - x) / Math.max(1e-6, thN - thL));
+    if (x <= thN) return 0;
+    if (x < thH) return hi * ((x - thN) / Math.max(1e-6, thH - thN));
+    return hi;
+  };
+  const W = 320; const H = 178; const P = { l: 34, r: 10, t: 14, b: 26 };
+  const X = (db) => (P.l + ((db + 90) / 90) * (W - P.l - P.r)).toFixed(1);
+  const Y = (g) => (P.t + (1 - (g + 18) / 36) * (H - P.t - P.b)).toFixed(1);
+  const line = (f) => { const p = []; for (let x = -90; x <= 0; x += 1) p.push(`${X(x)},${Y(f(x))}`); return p.join(' '); };
+  const mark = (x, name) => `<line class="mg-mark" x1="${X(x)}" y1="${P.t}" x2="${X(x)}" y2="${H - P.b}"/><text class="mg-label" x="${X(x)}" y="${P.t - 3}" text-anchor="middle">${name}</text>`;
+  const box = miniGraphBox(card, card.querySelector('.dyn-eq-note')?.nextSibling);
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mức bass và treble theo độ lớn bài nhạc">`
+    + miniAxes(W, H, P, [-90, -60, -30, 0], [-18, -9, 0, 9, 18], X, Y, 'Độ lớn nhạc (dB)', '')
+    + mark(thL, 'nhỏ') + mark(thN, 'thường') + mark(thH, 'to')
+    + `<polyline class="mg-bass" points="${line(gainAt(v('dyn-low-bass'), v('dyn-high-bass')))}"/>`
+    + `<polyline class="mg-treble" points="${line(gainAt(v('dyn-low-treble'), v('dyn-high-treble')))}"/></svg>`
+    + '<div class="mini-graph-legend"><span><i style="border-color:#0e7490"></i>Bass</span><span><i style="border-color:#b45309;border-top-style:dashed"></i>Treble</span></div>'
+    + '<p class="mini-graph-cap">Minh hoạ: mức bass/treble được thêm (dB) theo độ lớn của bài nhạc.</p>';
+}
+
+{
+  const llcCard = document.getElementById('fx-llc-card');
+  ['input', 'rangesync'].forEach((ev) => llcCard?.addEventListener(ev, drawLlcGraph));
+  const dynCard = document.querySelector('.dyn-card-eq');
+  ['input', 'rangesync'].forEach((ev) => dynCard?.addEventListener(ev, drawDynGraph));
+  drawLlcGraph();
+  drawDynGraph();
+}
