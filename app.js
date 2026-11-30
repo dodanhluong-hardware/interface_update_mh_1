@@ -4682,7 +4682,7 @@ const extUi = {};
 function buildBoostBox() {
   const box = document.getElementById('boost-box');
   if (!box || box.childElementCount) return;
-  box.innerHTML = '<h4>Boost âm lượng</h4><div class="ext-sliders"></div>'
+  box.innerHTML = '<h4>Boost âm lượng</h4><p class="system-note boost-off-note" hidden></p><div class="ext-sliders"></div>'
     + '<p class="system-note boost-warn" hidden></p>'
     + '<p class="system-note">Boost tăng độ to sau núm tổng; limiter ở cuối mỗi kênh chặn méo, nên mở càng cao tiếng càng bị nén. Bấm <strong>Lưu</strong> để giữ sau khi tắt nguồn.</p>';
   const host = box.querySelector('.ext-sliders');
@@ -4725,12 +4725,20 @@ function buildMicCompCard() {
   });
 }
 
+/* Làm mờ và khóa các ô chỉnh khi chưa đọc được thông số từ mạch (không gửi nhầm giá trị). */
+function extDim(el, off) {
+  if (!el) return;
+  el.classList.toggle('ext-off', off);
+  el.querySelectorAll('input, button').forEach((c) => { c.disabled = off; });
+  if (off) el.querySelectorAll('.ext-slider-val').forEach((v) => { v.textContent = '—'; });
+}
+
 function renderExtUi() {
   const unlocked = !document.getElementById('meter-card')?.hidden;
   const ok = extSupported() && !!extState; // extState bị xoá khi mất kết nối
   const box = document.getElementById('boost-box');
   const card = document.getElementById('miccomp-card');
-  if (box) box.hidden = !(unlocked && ok);
+  if (box) box.hidden = !unlocked; // chưa đọc được từ mạch: hiện mờ, không kéo được
   if (card) card.hidden = !unlocked;
   buildBoostBox();
   buildMicCompCard();
@@ -4744,10 +4752,20 @@ function renderExtUi() {
   }
   if (note) {
     note.hidden = ok;
-    note.textContent = !connected ? 'Kết nối thiết bị để chỉnh nén mic.'
-      : 'Firmware trên máy này chưa hỗ trợ chỉnh nén mic và Boost (cần bản VOL-BOOST-129 trở lên).';
+    note.textContent = !connected ? 'Kết nối mạch để chỉnh nén mic.'
+      : !extSupported() ? 'Firmware trên máy này chưa hỗ trợ chỉnh nén mic và Boost (cần bản VOL-BOOST-129 trở lên).'
+        : 'Đang đọc thông số từ mạch...';
   }
-  if (body) body.hidden = !ok;
+  extDim(body, !ok);
+  const boostNote = box?.querySelector('.boost-off-note');
+  if (boostNote) {
+    boostNote.hidden = ok;
+    boostNote.textContent = !connected ? 'Kết nối mạch để chỉnh Boost.'
+      : !extSupported() ? 'Firmware trên máy này chưa hỗ trợ Boost (cần bản VOL-BOOST-129 trở lên).'
+        : 'Đang đọc mức Boost từ mạch...';
+  }
+  extDim(box?.querySelector('.ext-sliders'), !ok);
+  if (!ok) { const warn = box?.querySelector('.boost-warn'); if (warn) warn.hidden = true; }
   if (!extState) return;
   extUi.musicBoost?.set(extState.musicBoost / 100);
   extUi.micBoost?.set(extState.micBoost / 100);
@@ -4959,7 +4977,7 @@ function renderFxUi() {
     const note = ui.card.querySelector('.fx-note');
     note.hidden = ok;
     note.textContent = noteText;
-    ui.card.querySelector('.fx-body').hidden = !ok;
+    extDim(ui.card.querySelector('.fx-body'), !ok);
     const on = ok && !!extState[d.on];
     ui.on.disabled = !ok;
     ui.on.setAttribute('aria-pressed', String(on));
