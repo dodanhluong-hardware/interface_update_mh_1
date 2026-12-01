@@ -3558,7 +3558,7 @@ async function pushEqBands(sides, bandList) {
 /* --- EQ 9 cột: 9 dải Peak tần số cố định, Q cố định, chỉ chỉnh gain --- */
 const GEQ_FREQS = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const GEQ_Q = 1.41; // độ rộng 1 quãng tám, chuẩn EQ 9 cột
-const GEQ_SIDES = ['l', 'r', 'sub'];
+const GEQ_SIDES = ['l', 'r', 'sub', 'mic1', 'mic2'];
 const geqUi = {};
 
 function geqFreq(index) {
@@ -3611,6 +3611,8 @@ async function convertToGeq(side) {
     band.q = GEQ_Q;
     band.gain = 0;
   });
+  // Mic: 9 cột thay mất bộ lọc HP 80 Hz chống ù / tiếng phụt, nên hạ sẵn cột 63 Hz.
+  if (/^mic/.test(side)) getPreampBands(side)[0].gain = -12;
   await pushEqBands([side], [0, 1, 2, 3, 4, 5, 6, 7, 8]);
 }
 
@@ -3626,7 +3628,7 @@ function buildGeq(side) {
   const wrap = document.createElement('div');
   wrap.className = 'geq';
   wrap.innerHTML = `<div class="geq-off" hidden>
-      <p>EQ kênh này đang chỉnh tự do (tần số, Q, loại lọc khác nhau). Chế độ 9 cột cần đặt lại 9 dải về dạng Peak cố định 63 Hz – 16 kHz, Q ${GEQ_Q}, mức về 0 dB.</p>
+      <p>EQ kênh này đang chỉnh tự do (tần số, Q, loại lọc khác nhau). Chế độ 9 cột cần đặt lại 9 dải về dạng Peak cố định 63 Hz – 16 kHz, Q ${GEQ_Q}, mức về 0 dB.${/^mic/.test(side) ? ' Với mic, cột 63 Hz đặt sẵn −12 dB để vẫn cắt tiếng ù.' : ''}</p>
       <button type="button" class="geq-convert">Chuyển kênh này sang 9 cột</button>
     </div>
     <div class="geq-cols"></div>
@@ -3699,6 +3701,31 @@ const TONE_DEFAULT_CAL = {
   ],
 };
 
+/* Bảng núm cho Mic 1 / Mic 2 (cố định): giữ HP 80 Hz chống ù, Bass quanh 150 Hz, Mid 1.2 kHz,
+ * Treble 8 kHz, mức vừa phải (±8 dB) để đỡ hú. Dải chính của Bass là F1 vì F0 là bộ lọc HP. */
+const toneFlat = (fc, q) => Array.from({ length: 5 }, () => tonePt(fc, q));
+const TONE_MIC_CAL = {
+  main: [1, 4, 7],
+  layout: [
+    { type: 'HP', fc: 80, q: 0.7, gain: 0 }, { type: 'LS', fc: 150, q: 0.7, gain: 0 },
+    { type: 'PK', fc: 300, q: 1, gain: 0 }, { type: 'PK', fc: 600, q: 1, gain: 0 },
+    { type: 'PK', fc: 1200, q: 1, gain: 0 }, { type: 'PK', fc: 2500, q: 1, gain: 0 },
+    { type: 'PK', fc: 4500, q: 1, gain: 0 }, { type: 'HS', fc: 8000, q: 0.7, gain: 0 },
+    { type: 'PK', fc: 12000, q: 1, gain: 0 },
+  ],
+  boost: [[0, 8, 3, 0, 0, 0, 0, 0, 0], [0, 0, -2, 2, 7, 4, 0, 0, 0], [0, 0, 0, 0, 0, 0, 3, 7, 3]],
+  cut: [[0, -8, -4, -1, 0, 0, 0, 0, 0], [0, 0, 0, -3, -7, -4, 0, 0, 0], [0, 0, 0, 0, 0, -2, -4, -7, -4]],
+  curve: [
+    { boost: toneFlat(150, 0.7), cut: toneFlat(150, 0.7) },
+    { boost: toneFlat(1200, 1), cut: toneFlat(1200, 1) },
+    { boost: toneFlat(8000, 0.7), cut: toneFlat(8000, 0.7) },
+  ],
+};
+
+function toneCalFor(side) {
+  return /^mic/.test(side) ? TONE_MIC_CAL : toneCal;
+}
+
 function toneNum(value, lo, hi, fallback, decimals) {
   const n = Number(value);
   if (value === '' || value == null || !Number.isFinite(n)) return fallback;
@@ -3741,6 +3768,8 @@ let toneCalVersion = 0;
 let toneSide = 'l';
 let toneLinked = true;
 try { toneLinked = localStorage.getItem(TONE_LINK_KEY) !== '0'; } catch (_) { toneLinked = true; }
+let toneLinkedMic = true;
+try { toneLinkedMic = localStorage.getItem('spToneLinkMic') !== '0'; } catch (_) { toneLinkedMic = true; }
 const toneValues = {};
 const toneInferCache = {};
 const toneUi = [];
@@ -3752,10 +3781,10 @@ function saveToneCal() {
 }
 
 /* Tần số / Q của dải chính theo số nấc lệch khỏi giữa (0..5); Hz nội suy log, Q tuyến tính. */
-function toneMainParams(k, n) {
-  const lay = toneCal.layout[TONE_MAIN[k]];
+function toneMainParams(k, n, cal = toneCalFor(toneSide)) {
+  const lay = cal.layout[(cal.main || TONE_MAIN)[k]];
   const off = Math.min(5, Math.abs(n - 5));
-  const pts = [{ fc: lay.fc, q: lay.q }, ...(n >= 5 ? toneCal.curve[k].boost : toneCal.curve[k].cut)];
+  const pts = [{ fc: lay.fc, q: lay.q }, ...(n >= 5 ? cal.curve[k].boost : cal.curve[k].cut)];
   const i = Math.min(4, Math.floor(off));
   const t = off - i;
   const a = pts[i];
@@ -3764,23 +3793,24 @@ function toneMainParams(k, n) {
 }
 
 /* 9 dải đích cho 3 vị trí núm: gain nền + tổng công thức của các núm, giới hạn ±18 dB. */
-function toneTarget(values) {
+function toneTarget(values, cal = toneCal) {
   const maxFc = Math.floor(getEqMaxFreq()) - 1;
-  return toneCal.layout.map((lay, i) => {
+  const main = cal.main || TONE_MAIN;
+  return cal.layout.map((lay, i) => {
     let gain = lay.gain;
     let fc = lay.fc;
     let q = lay.q;
     values.forEach((n, k) => {
       const d = (n - 5) / 5;
-      gain += d >= 0 ? d * toneCal.boost[k][i] : -d * toneCal.cut[k][i];
-      if (TONE_MAIN[k] === i) ({ fc, q } = toneMainParams(k, n));
+      gain += d >= 0 ? d * cal.boost[k][i] : -d * cal.cut[k][i];
+      if (main[k] === i) ({ fc, q } = toneMainParams(k, n, cal));
     });
     return { type: lay.type, fc: Math.min(maxFc, fc), q, gain: Math.round(Math.max(DB_MIN, Math.min(DB_MAX, gain)) * 100) / 100 };
   });
 }
 
-function toneMatches(bands, values) {
-  return toneTarget(values).every((t, i) => Math.abs(t.gain - bands[i].gain) < 0.03
+function toneMatches(bands, values, cal = toneCal) {
+  return toneTarget(values, cal).every((t, i) => Math.abs(t.gain - bands[i].gain) < 0.03
     && Math.abs(t.q - bands[i].q) < 0.01
     && Math.abs(t.fc - Math.round(bands[i].fc)) <= 1);
 }
@@ -3788,12 +3818,13 @@ function toneMatches(bands, values) {
 /* Suy ra vị trí 3 núm từ EQ của kênh: thử vị trí đã biết trước, rồi dò hết 21³ tổ hợp. */
 function inferTone(side) {
   const bands = getPreampBands(side);
-  const sig = `${toneCalVersion}#${bands.map((b) => `${b.active ? 1 : 0}${b.type}${Math.round(b.fc)}:${Number(b.q).toFixed(3)}:${Number(b.gain).toFixed(3)}`).join('|')}`;
+  const cal = toneCalFor(side);
+  const sig = `${cal === toneCal ? toneCalVersion : 'mic'}#${bands.map((b) => `${b.active ? 1 : 0}${b.type}${Math.round(b.fc)}:${Number(b.q).toFixed(3)}:${Number(b.gain).toFixed(3)}`).join('|')}`;
   if (toneInferCache[side]?.sig === sig) return toneInferCache[side].result;
   let result = { state: 'off' };
-  if (bands.length === 9 && bands.every((b, i) => b.active && b.type === toneCal.layout[i].type)) {
+  if (bands.length === 9 && bands.every((b, i) => b.active && b.type === cal.layout[i].type)) {
     result = { state: 'custom' };
-    if (toneValues[side] && toneMatches(bands, toneValues[side])) {
+    if (toneValues[side] && toneMatches(bands, toneValues[side], cal)) {
       result = { state: 'ok', values: toneValues[side].slice() };
     } else {
       const steps = [];
@@ -3801,7 +3832,7 @@ function inferTone(side) {
       search: for (const a of steps) {
         for (const b of steps) {
           for (const c of steps) {
-            if (toneMatches(bands, [a, b, c])) { result = { state: 'ok', values: [a, b, c] }; break search; }
+            if (toneMatches(bands, [a, b, c], cal)) { result = { state: 'ok', values: [a, b, c] }; break search; }
           }
         }
       }
@@ -3813,13 +3844,14 @@ function inferTone(side) {
 }
 
 function toneSidesFor(side) {
+  if (/^mic/.test(side)) return toneLinkedMic ? ['mic1', 'mic2'] : [side];
   return toneLinked && (side === 'l' || side === 'r') ? ['l', 'r'] : [side];
 }
 
 /* Ghi 9 dải đích vào kênh và gửi các dải đã đổi. live = đang xoay: gửi gộp, chưa vẽ lại bảng. */
 function applyToneValues(sides, values, live) {
-  const target = toneTarget(values);
   sides.forEach((side) => {
+    const target = toneTarget(values, toneCalFor(side));
     const bands = getPreampBands(side);
     const changed = [];
     target.forEach((t, i) => {
@@ -3993,8 +4025,8 @@ function buildToneKnob(k) {
 /* ---- Chọn kênh ---- */
 function toneChannelLabels() {
   return currentTopologyMode === 1
-    ? { l: 'Kênh 1', r: 'Kênh 2', sub: 'Kênh 3' }
-    : { l: 'Trái (L)', r: 'Phải (R)' };
+    ? { l: 'Kênh 1', r: 'Kênh 2', sub: 'Kênh 3', mic1: 'Mic 1', mic2: 'Mic 2' }
+    : { l: 'Trái (L)', r: 'Phải (R)', mic1: 'Mic 1', mic2: 'Mic 2' };
 }
 
 function renderToneChannelPicker() {
@@ -4002,18 +4034,20 @@ function renderToneChannelPicker() {
   if (!host) return;
   const labels = toneChannelLabels();
   if (!labels[toneSide]) toneSide = 'l';
-  const shownSide = toneLinked && toneSide === 'r' ? 'l' : toneSide;
+  const pair = /^mic/.test(toneSide) ? ['mic1', 'mic2'] : ['l', 'r'];
+  const linked = pair[0] === 'mic1' ? toneLinkedMic : toneLinked;
+  const shownSide = linked && toneSide === pair[1] ? pair[0] : toneSide;
   host.querySelectorAll('button[data-side]').forEach((btn) => {
     const side = btn.dataset.side;
     btn.hidden = !labels[side];
     if (labels[side]) btn.textContent = labels[side];
-    const on = side === shownSide || (toneLinked && shownSide === 'l' && side === 'r');
+    const on = side === shownSide || (linked && shownSide === pair[0] && side === pair[1]);
     btn.classList.toggle('active', on);
   });
   const link = document.getElementById('tone-link');
-  if (link) link.checked = toneLinked;
+  if (link) link.checked = linked;
   const linkText = document.getElementById('tone-link-text');
-  if (linkText) linkText.textContent = `${labels.l} và ${labels.r} chỉnh giống nhau`;
+  if (linkText) linkText.textContent = `${labels[pair[0]]} và ${labels[pair[1]]} chỉnh giống nhau`;
 }
 
 /* ---- Bảng hiệu chỉnh ---- */
@@ -4085,9 +4119,12 @@ function refreshTone() {
   if (off) off.hidden = ok;
   if (offText) offText.textContent = res.state === 'custom'
     ? 'EQ kênh này đã được chỉnh ở nơi khác nên không khớp với vị trí núm.'
-    : 'Kênh này chưa dùng 3 núm. Bật sẽ đặt lại cả 9 dải EQ của kênh theo bố cục 3 núm (phần chỉnh EQ hiện tại của kênh sẽ được thay).';
+    : `Kênh này chưa dùng 3 núm. Bật sẽ đặt lại cả 9 dải EQ của kênh theo bố cục 3 núm (phần chỉnh EQ hiện tại của kênh sẽ được thay)${/^mic/.test(toneSide) ? '; mic vẫn giữ bộ lọc HP 80 Hz chống ù' : ''}.`;
   if (enableBtn) enableBtn.textContent = res.state === 'custom' ? 'Đặt lại 3 núm về giữa' : 'Bật 3 núm cho kênh này';
   document.getElementById('tone-knobs')?.classList.toggle('tone-disabled', !ok);
+  // Bảng núm mic cố định: chỉ hiện "Hiệu chỉnh núm" khi đang chọn kênh nhạc.
+  const calCard = document.getElementById('tone-cal')?.closest('details');
+  if (calCard) calCard.style.display = /^mic/.test(toneSide) ? 'none' : '';
   if (!toneDragging) {
     toneUi.forEach((ui, k) => {
       if (!ui.timer) setKnobUi(k, ok ? res.values[k] : 5);
@@ -4105,8 +4142,13 @@ document.getElementById('tone-ch')?.querySelectorAll('button[data-side]').forEac
   btn.addEventListener('click', () => selectToneSide(btn.dataset.side));
 });
 document.getElementById('tone-link')?.addEventListener('change', (event) => {
-  toneLinked = event.target.checked;
-  try { localStorage.setItem(TONE_LINK_KEY, toneLinked ? '1' : '0'); } catch (_) { /* bỏ qua */ }
+  if (/^mic/.test(toneSide)) {
+    toneLinkedMic = event.target.checked;
+    try { localStorage.setItem('spToneLinkMic', toneLinkedMic ? '1' : '0'); } catch (_) { /* bỏ qua */ }
+  } else {
+    toneLinked = event.target.checked;
+    try { localStorage.setItem(TONE_LINK_KEY, toneLinked ? '1' : '0'); } catch (_) { /* bỏ qua */ }
+  }
   refreshTone();
 });
 document.getElementById('btn-tone-enable')?.addEventListener('click', () => {
