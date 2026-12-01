@@ -5000,12 +5000,12 @@ function renderFxUi() {
     lockRow.querySelector('button').addEventListener('click', () => { fxUnlocked.clear(); fxSave(); renderFxUi(); });
   }
   if (lockRow) {
-    lockRow.hidden = !fxUnlocked.size;
+    lockRow.hidden = true; // 20261201: 4 hiệu ứng luôn mở, không có gì để khóa
     lockRow.querySelector('#fx-lock-text').textContent = `Đã mở hiệu ứng: ${[...fxUnlocked].map((id) => FX_NAMES[id]).join(', ')} (ở tab Xử lý nhạc).`;
   }
   const ok = extSupported() && !!extState && !!extState.fxOk;
   const host = document.getElementById('fx-cards');
-  if (host) host.hidden = !fxUnlocked.size;
+  if (host) host.hidden = false;
   const mono = fxMonoOutputs();
   const noteText = !connected ? 'Kết nối thiết bị để chỉnh hiệu ứng.'
     : !fxSupported() ? 'Firmware trên máy này chưa hỗ trợ hiệu ứng này (cần bản VOL-FX-131 trở lên).'
@@ -5013,7 +5013,7 @@ function renderFxUi() {
   FX_DEFS.forEach((d) => {
     const ui = fxUi[d.id];
     if (!ui) return;
-    ui.card.hidden = !fxUnlocked.has(d.id);
+    ui.card.hidden = false; // 20261201: không cần mã open-*
     const note = ui.card.querySelector('.fx-note');
     note.hidden = ok;
     note.textContent = noteText;
