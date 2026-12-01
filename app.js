@@ -3701,29 +3701,48 @@ const TONE_DEFAULT_CAL = {
   ],
 };
 
-/* Bảng núm cho Mic 1 / Mic 2 (cố định): giữ HP 80 Hz chống ù, Bass quanh 150 Hz, Mid 1.2 kHz,
- * Treble 8 kHz, mức vừa phải (±8 dB) để đỡ hú. Dải chính của Bass là F1 vì F0 là bộ lọc HP. */
+/* Bảng núm mặc định cho Mic 1 / Mic 2. F0 là bộ lọc cắt trầm (HP) cố định vì mic hay lợi bass;
+ * các dải dồn dưới 5 kHz (giọng hát ít năng lượng trên đó). Dải chính: Bass F1, Mid F5, Treble F8.
+ * Mức tối đa vừa phải (±6–8 dB) để đỡ hú. Mỗi mic có bảng riêng, lưu trên điện thoại. */
 const toneFlat = (fc, q) => Array.from({ length: 5 }, () => tonePt(fc, q));
 const TONE_MIC_CAL = {
-  main: [1, 4, 7],
+  main: [1, 5, 8],
   layout: [
-    { type: 'HP', fc: 80, q: 0.7, gain: 0 }, { type: 'LS', fc: 150, q: 0.7, gain: 0 },
-    { type: 'PK', fc: 300, q: 1, gain: 0 }, { type: 'PK', fc: 600, q: 1, gain: 0 },
-    { type: 'PK', fc: 1200, q: 1, gain: 0 }, { type: 'PK', fc: 2500, q: 1, gain: 0 },
-    { type: 'PK', fc: 4500, q: 1, gain: 0 }, { type: 'HS', fc: 8000, q: 0.7, gain: 0 },
-    { type: 'PK', fc: 12000, q: 1, gain: 0 },
+    { type: 'HP', fc: 100, q: 0.7, gain: 0 }, { type: 'LS', fc: 150, q: 0.7, gain: 0 },
+    { type: 'PK', fc: 250, q: 1, gain: 0 }, { type: 'PK', fc: 400, q: 1, gain: 0 },
+    { type: 'PK', fc: 700, q: 1, gain: 0 }, { type: 'PK', fc: 1200, q: 1, gain: 0 },
+    { type: 'PK', fc: 2000, q: 1, gain: 0 }, { type: 'PK', fc: 3200, q: 1, gain: 0 },
+    { type: 'HS', fc: 5000, q: 0.7, gain: 0 },
   ],
-  boost: [[0, 8, 3, 0, 0, 0, 0, 0, 0], [0, 0, -2, 2, 7, 4, 0, 0, 0], [0, 0, 0, 0, 0, 0, 3, 7, 3]],
-  cut: [[0, -8, -4, -1, 0, 0, 0, 0, 0], [0, 0, 0, -3, -7, -4, 0, 0, 0], [0, 0, 0, 0, 0, -2, -4, -7, -4]],
+  boost: [[0, 6, 3, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 2, 6, 3, 0, 0], [0, 0, 0, 0, 0, 0, 0, 3, 7]],
+  cut: [[0, -8, -4, -1, 0, 0, 0, 0, 0], [0, 0, 0, -1, -3, -6, -3, 0, 0], [0, 0, 0, 0, 0, 0, -1, -3, -7]],
   curve: [
     { boost: toneFlat(150, 0.7), cut: toneFlat(150, 0.7) },
     { boost: toneFlat(1200, 1), cut: toneFlat(1200, 1) },
-    { boost: toneFlat(8000, 0.7), cut: toneFlat(8000, 0.7) },
+    { boost: toneFlat(5000, 0.7), cut: toneFlat(5000, 0.7) },
   ],
 };
+const TONE_MIC_STORE = { mic1: 'spToneCalMic1', mic2: 'spToneCalMic2' };
 
+/* Bảng 'music' dùng chung cho Trái / Phải / Sub; 'mic1', 'mic2' mỗi mic một bảng. */
+function toneCalKey(side) {
+  return /^mic/.test(side) ? side : 'music';
+}
+function toneCalDefault(key) {
+  return key === 'music' ? TONE_DEFAULT_CAL : TONE_MIC_CAL;
+}
+function toneCalOf(key) {
+  return key === 'music' ? toneCal : toneMicCal[key];
+}
+function toneCalSides(key) {
+  return key === 'music' ? ['l', 'r', 'sub'] : [key];
+}
 function toneCalFor(side) {
-  return /^mic/.test(side) ? TONE_MIC_CAL : toneCal;
+  return toneCalOf(toneCalKey(side));
+}
+// Dải HP (cắt trầm của mic) khóa loại, không có gain, núm không tác động.
+function toneTypesAt(D, i) {
+  return D.layout[i].type === 'HP' ? ['HP'] : TONE_TYPES_ALLOWED;
 }
 
 function toneNum(value, lo, hi, fallback, decimals) {
@@ -3734,20 +3753,21 @@ function toneNum(value, lo, hi, fallback, decimals) {
 }
 
 /* Bảng đọc từ bộ nhớ điện thoại được kiểm tra từng ô; ô hỏng lấy giá trị mặc định. */
-function sanitizeToneCal(raw) {
-  const D = TONE_DEFAULT_CAL;
+function sanitizeToneCal(raw, D = TONE_DEFAULT_CAL) {
   const point = (r, d) => ({ fc: toneNum(r?.fc, 20, 20000, d.fc, 0), q: toneNum(r?.q, 0.1, 10, d.q, 2) });
+  const hp = (i) => D.layout[i].type === 'HP';
   return {
+    ...(D.main ? { main: D.main.slice() } : {}),
     layout: D.layout.map((d, i) => {
       const r = raw?.layout?.[i] || {};
       return {
-        type: TONE_TYPES_ALLOWED.includes(r.type) ? r.type : d.type,
+        type: toneTypesAt(D, i).includes(r.type) ? r.type : d.type,
         ...point(r, d),
-        gain: toneNum(r.gain, -18, 18, d.gain, 1),
+        gain: hp(i) ? 0 : toneNum(r.gain, -18, 18, d.gain, 1),
       };
     }),
-    boost: D.boost.map((row, k) => row.map((d, i) => toneNum(raw?.boost?.[k]?.[i], -18, 18, d, 1))),
-    cut: D.cut.map((row, k) => row.map((d, i) => toneNum(raw?.cut?.[k]?.[i], -18, 18, d, 1))),
+    boost: D.boost.map((row, k) => row.map((d, i) => (hp(i) ? 0 : toneNum(raw?.boost?.[k]?.[i], -18, 18, d, 1)))),
+    cut: D.cut.map((row, k) => row.map((d, i) => (hp(i) ? 0 : toneNum(raw?.cut?.[k]?.[i], -18, 18, d, 1)))),
     curve: D.curve.map((c, k) => ({
       boost: c.boost.map((d, i) => point(raw?.curve?.[k]?.boost?.[i], d)),
       cut: c.cut.map((d, i) => point(raw?.curve?.[k]?.cut?.[i], d)),
@@ -3755,15 +3775,19 @@ function sanitizeToneCal(raw) {
   };
 }
 
-function loadToneCal() {
+function loadToneCal(storeKey = TONE_STORE_KEY, D = TONE_DEFAULT_CAL) {
   try {
-    const raw = JSON.parse(localStorage.getItem(TONE_STORE_KEY) || 'null');
-    if (raw) return sanitizeToneCal(raw);
+    const raw = JSON.parse(localStorage.getItem(storeKey) || 'null');
+    if (raw) return sanitizeToneCal(raw, D);
   } catch (_) { /* dữ liệu hỏng: dùng mặc định */ }
-  return sanitizeToneCal(TONE_DEFAULT_CAL);
+  return sanitizeToneCal(D, D);
 }
 
 let toneCal = loadToneCal();
+const toneMicCal = {
+  mic1: loadToneCal(TONE_MIC_STORE.mic1, TONE_MIC_CAL),
+  mic2: loadToneCal(TONE_MIC_STORE.mic2, TONE_MIC_CAL),
+};
 let toneCalVersion = 0;
 let toneSide = 'l';
 let toneLinked = true;
@@ -3775,9 +3799,11 @@ const toneInferCache = {};
 const toneUi = [];
 let toneDragging = false;
 
-function saveToneCal() {
+function setToneCalOf(key, cal) {
+  if (key === 'music') toneCal = cal;
+  else toneMicCal[key] = cal;
   toneCalVersion += 1;
-  try { localStorage.setItem(TONE_STORE_KEY, JSON.stringify(toneCal)); } catch (_) { /* bỏ qua */ }
+  try { localStorage.setItem(key === 'music' ? TONE_STORE_KEY : TONE_MIC_STORE[key], JSON.stringify(cal)); } catch (_) { /* bỏ qua */ }
 }
 
 /* Tần số / Q của dải chính theo số nấc lệch khỏi giữa (0..5); Hz nội suy log, Q tuyến tính. */
@@ -3819,7 +3845,7 @@ function toneMatches(bands, values, cal = toneCal) {
 function inferTone(side) {
   const bands = getPreampBands(side);
   const cal = toneCalFor(side);
-  const sig = `${cal === toneCal ? toneCalVersion : 'mic'}#${bands.map((b) => `${b.active ? 1 : 0}${b.type}${Math.round(b.fc)}:${Number(b.q).toFixed(3)}:${Number(b.gain).toFixed(3)}`).join('|')}`;
+  const sig = `${toneCalVersion}#${bands.map((b) => `${b.active ? 1 : 0}${b.type}${Math.round(b.fc)}:${Number(b.q).toFixed(3)}:${Number(b.gain).toFixed(3)}`).join('|')}`;
   if (toneInferCache[side]?.sig === sig) return toneInferCache[side].result;
   let result = { state: 'off' };
   if (bands.length === 9 && bands.every((b, i) => b.active && b.type === cal.layout[i].type)) {
@@ -4051,34 +4077,44 @@ function renderToneChannelPicker() {
 }
 
 /* ---- Bảng hiệu chỉnh ---- */
-function toneInput(attrs, value, step) {
+function toneInput(attrs, value, step, extra = '') {
   const data = Object.entries(attrs).map(([key, v]) => `data-${key}="${v}"`).join(' ');
-  return `<input type="number" inputmode="decimal" step="${step}" ${data} value="${value}" />`;
+  return `<input type="number" inputmode="decimal" step="${step}" ${data} value="${value}"${extra} />`;
 }
 
 function buildToneCal() {
   const host = document.getElementById('tone-cal');
   if (!host) return;
-  const head = `<tr><th></th>${toneCal.layout.map((_, i) => `<th>F${i}</th>`).join('')}</tr>`;
+  const key = toneCalKey(toneSide);
+  const cal = toneCalOf(key);
+  const D = toneCalDefault(key);
+  const main = cal.main || TONE_MAIN;
+  const off = (i) => (cal.layout[i].type === 'HP' ? ' disabled' : '');
+  const summary = host.closest('details')?.querySelector('summary');
+  if (summary) summary.textContent = key === 'music' ? 'Hiệu chỉnh núm' : `Hiệu chỉnh núm – ${key === 'mic1' ? 'Mic 1' : 'Mic 2'}`;
+  const undo = document.getElementById('btn-tone-undo');
+  if (undo) undo.hidden = toneUndoCal?.key !== key;
+  const head = `<tr><th></th>${cal.layout.map((_, i) => `<th>F${i}</th>`).join('')}</tr>`;
   const layoutRows = [
-    ['Loại', (i) => `<select data-t="layout" data-i="${i}" data-f="type">${TONE_TYPES_ALLOWED.map((t) => `<option${toneCal.layout[i].type === t ? ' selected' : ''}>${t}</option>`).join('')}</select>`],
-    ['Tần số (Hz)', (i) => toneInput({ t: 'layout', i, f: 'fc' }, toneCal.layout[i].fc, 1)],
-    ['Q', (i) => toneInput({ t: 'layout', i, f: 'q' }, toneCal.layout[i].q, 0.05)],
-    ['Gain nền (dB)', (i) => toneInput({ t: 'layout', i, f: 'gain' }, toneCal.layout[i].gain, 0.5)],
-  ].map(([name, cell]) => `<tr><th>${name}</th>${toneCal.layout.map((_, i) => `<td>${cell(i)}</td>`).join('')}</tr>`).join('');
+    ['Loại', (i) => `<select data-t="layout" data-i="${i}" data-f="type"${off(i)}>${toneTypesAt(D, i).map((t) => `<option${cal.layout[i].type === t ? ' selected' : ''}>${t}</option>`).join('')}</select>`],
+    ['Tần số (Hz)', (i) => toneInput({ t: 'layout', i, f: 'fc' }, cal.layout[i].fc, 1)],
+    ['Q', (i) => toneInput({ t: 'layout', i, f: 'q' }, cal.layout[i].q, 0.05)],
+    ['Gain nền (dB)', (i) => toneInput({ t: 'layout', i, f: 'gain' }, cal.layout[i].gain, 0.5, off(i))],
+  ].map(([name, cell]) => `<tr><th>${name}</th>${cal.layout.map((_, i) => `<td>${cell(i)}</td>`).join('')}</tr>`).join('');
   const recipeRows = TONE_NAMES.map((name, k) => ['boost', 'cut'].map((dir) => `<tr><th>${name} ${dir === 'boost' ? 'tăng (nấc 10)' : 'giảm (nấc 0)'}</th>${
-    toneCal[dir][k].map((v, i) => `<td class="${TONE_MAIN[k] === i ? 'tone-main' : ''}">${toneInput({ t: dir, k, i }, v, 0.5)}</td>`).join('')}</tr>`).join('')).join('');
+    cal[dir][k].map((v, i) => `<td class="${main[k] === i ? 'tone-main' : ''}">${toneInput({ t: dir, k, i }, v, 0.5, off(i))}</td>`).join('')}</tr>`).join('')).join('');
   const curveTables = TONE_NAMES.map((name, k) => {
     const rows = [['boost', 'fc', 'Tăng · Hz'], ['boost', 'q', 'Tăng · Q'], ['cut', 'fc', 'Giảm · Hz'], ['cut', 'q', 'Giảm · Q']]
-      .map(([dir, f, label]) => `<tr><th>${label}</th><td class="tone-cal-same">${toneCal.layout[TONE_MAIN[k]][f]}</td>${
-        toneCal.curve[k][dir].map((p, i) => `<td>${toneInput({ t: 'curve', k, dir, i, f }, p[f], f === 'q' ? 0.05 : 1)}</td>`).join('')}</tr>`).join('');
-    return `<div class="tone-cal-sub"><b>${name}</b> · dải chính F${TONE_MAIN[k]}
+      .map(([dir, f, label]) => `<tr><th>${label}</th><td class="tone-cal-same">${cal.layout[main[k]][f]}</td>${
+        cal.curve[k][dir].map((p, i) => `<td>${toneInput({ t: 'curve', k, dir, i, f }, p[f], f === 'q' ? 0.05 : 1)}</td>`).join('')}</tr>`).join('');
+    return `<div class="tone-cal-sub"><b>${name}</b> · dải chính F${main[k]}
       <div class="tone-cal-scroll"><table class="tone-cal-table">
         <tr><th>Nấc</th><th>5</th>${[1, 2, 3, 4, 5].map((o) => `<th>${5 + o} / ${5 - o}</th>`).join('')}</tr>${rows}
       </table></div></div>`;
   }).join('');
+  const micNote = key === 'music' ? '' : '<p class="system-note">F0 là bộ lọc cắt trầm (HP) của mic: cắt bớt sub, bass, tiếng ù và tiếng phụt hơi. Tần số càng cao cắt càng nhiều (giọng nam thường 80–120 Hz, giọng nữ 120–180 Hz). Núm không tác động dải này. Bảng này chỉ dùng cho mic đang chọn.</p>';
   host.innerHTML = `<h4>1. Bố cục 9 dải (khi cả 3 núm ở nấc 5)</h4>
-    <div class="tone-cal-scroll"><table class="tone-cal-table">${head}${layoutRows}</table></div>
+    <div class="tone-cal-scroll"><table class="tone-cal-table">${head}${layoutRows}</table></div>${micNote}
     <h4>2. Công thức núm: dB của từng dải khi xoay hết cỡ</h4>
     <div class="tone-cal-scroll"><table class="tone-cal-table">${head}${recipeRows}</table></div>
     <p class="system-note">Ô tô màu là dải chính của núm. Xoay giữa chừng thì các dải đổi theo tỉ lệ. Nhiều núm cùng tác động một dải thì cộng dồn, tối đa ±18 dB. Tăng trên +12 dB dễ rè, nên giảm âm lượng kênh để bù.</p>
@@ -4087,22 +4123,22 @@ function buildToneCal() {
   host.querySelectorAll('input, select').forEach((el) => el.addEventListener('change', () => onToneCalChange(el)));
 }
 
-/* Sửa bảng: giữ nguyên vị trí núm của các kênh đang dùng 3 núm, tính lại EQ và gửi. */
+/* Sửa bảng: giữ nguyên vị trí núm của các kênh đang dùng bảng này, tính lại EQ và gửi. */
 function onToneCalChange(el) {
+  const key = toneCalKey(toneSide);
   const keep = {};
-  ['l', 'r', 'sub'].forEach((side) => {
+  toneCalSides(key).forEach((side) => {
     const res = inferTone(side);
     if (res.state === 'ok') keep[side] = res.values;
   });
-  const raw = JSON.parse(JSON.stringify(toneCal));
+  const raw = JSON.parse(JSON.stringify(toneCalOf(key)));
   const { t, k, i, f, dir } = el.dataset;
   if (el.value.trim() !== '') {
     if (t === 'layout') raw.layout[i][f] = f === 'type' ? el.value : Number(el.value);
     else if (t === 'curve') raw.curve[k][dir][i][f] = Number(el.value);
     else raw[t][k][i] = Number(el.value);
   }
-  toneCal = sanitizeToneCal(raw);
-  saveToneCal();
+  setToneCalOf(key, sanitizeToneCal(raw, toneCalDefault(key)));
   Object.entries(keep).forEach(([side, values]) => applyToneValues([side], values, false));
   buildToneCal();
   refreshTone();
@@ -4119,12 +4155,9 @@ function refreshTone() {
   if (off) off.hidden = ok;
   if (offText) offText.textContent = res.state === 'custom'
     ? 'EQ kênh này đã được chỉnh ở nơi khác nên không khớp với vị trí núm.'
-    : `Kênh này chưa dùng 3 núm. Bật sẽ đặt lại cả 9 dải EQ của kênh theo bố cục 3 núm (phần chỉnh EQ hiện tại của kênh sẽ được thay)${/^mic/.test(toneSide) ? '; mic vẫn giữ bộ lọc HP 80 Hz chống ù' : ''}.`;
+    : `Kênh này chưa dùng 3 núm. Bật sẽ đặt lại cả 9 dải EQ của kênh theo bố cục 3 núm (phần chỉnh EQ hiện tại của kênh sẽ được thay)${/^mic/.test(toneSide) ? '; mic vẫn giữ bộ lọc cắt trầm (HP) ở F0' : ''}.`;
   if (enableBtn) enableBtn.textContent = res.state === 'custom' ? 'Đặt lại 3 núm về giữa' : 'Bật 3 núm cho kênh này';
   document.getElementById('tone-knobs')?.classList.toggle('tone-disabled', !ok);
-  // Bảng núm mic cố định: chỉ hiện "Hiệu chỉnh núm" khi đang chọn kênh nhạc.
-  const calCard = document.getElementById('tone-cal')?.closest('details');
-  if (calCard) calCard.style.display = /^mic/.test(toneSide) ? 'none' : '';
   if (!toneDragging) {
     toneUi.forEach((ui, k) => {
       if (!ui.timer) setKnobUi(k, ok ? res.values[k] : 5);
@@ -4134,7 +4167,16 @@ function refreshTone() {
 }
 
 function selectToneSide(side) {
+  const changed = toneCalKey(side) !== toneCalKey(toneSide);
   toneSide = side;
+  if (changed) {
+    // Đổi sang bảng khác: đóng ô xuất / nhập của bảng cũ để khỏi dán nhầm.
+    const box = document.getElementById('tone-export');
+    if (box) box.hidden = true;
+    showToneImportRow(false);
+    setToneImportMsg('');
+    buildToneCal();
+  }
   refreshTone();
 }
 
@@ -4158,14 +4200,14 @@ let toneUndoCal = null;
 
 /* Đổi bảng núm nhưng giữ nguyên vị trí núm đang có trên từng kênh, rồi gửi EQ theo bảng mới. */
 function replaceToneCal(next) {
+  const key = toneCalKey(toneSide);
   const keep = {};
-  ['l', 'r', 'sub'].forEach((side) => {
+  toneCalSides(key).forEach((side) => {
     const res = inferTone(side);
     if (res.state === 'ok') keep[side] = res.values;
   });
-  toneUndoCal = JSON.parse(JSON.stringify(toneCal));
-  toneCal = next;
-  saveToneCal();
+  toneUndoCal = { key, cal: JSON.parse(JSON.stringify(toneCalOf(key))) };
+  setToneCalOf(key, next);
   Object.entries(keep).forEach(([side, values]) => applyToneValues([side], values, false));
   buildToneCal();
   refreshTone();
@@ -4175,21 +4217,25 @@ function replaceToneCal(next) {
 
 /* Bảng dán vào: bỏ chữ thừa, sửa dấu nháy cong (Zalo/Notes), bắt buộc đủ cấu trúc
  * để không âm thầm lấy giá trị mặc định cho ô bị thiếu. */
-function parseToneImport(text) {
+function parseToneImport(text, key = 'music') {
   const s = String(text || '').replace(/[\u201c\u201d\u201e\u201f\u2033]/g, '"').replace(/[\u2018\u2019]/g, "'");
   const a = s.indexOf('{');
   const b = s.lastIndexOf('}');
   if (a < 0 || b <= a) throw new Error('Không thấy bảng trong đoạn đã dán');
   let raw;
   try { raw = JSON.parse(s.slice(a, b + 1)); } catch (_) { throw new Error('Bảng không hợp lệ (bị thiếu hoặc sai ký tự)'); }
-  if (!raw || typeof raw !== 'object' || (raw.kind !== undefined && raw.kind !== 'spTone')) {
+  const mic = key !== 'music';
+  if (raw && typeof raw === 'object' && (raw.kind === (mic ? 'spTone' : 'spToneMic') || (mic && raw.kind === undefined))) {
+    throw new Error(mic ? 'Đây là bảng núm nhạc, không nhập vào mic' : 'Đây là bảng núm mic, không nhập vào kênh nhạc');
+  }
+  if (!raw || typeof raw !== 'object' || (raw.kind !== undefined && raw.kind !== (mic ? 'spToneMic' : 'spTone'))) {
     throw new Error('Đây không phải bảng núm chỉnh âm');
   }
-  const D = TONE_DEFAULT_CAL;
+  const D = toneCalDefault(key);
   const num = (v) => v !== '' && v !== null && typeof v !== 'boolean' && Number.isFinite(Number(v));
   const pt = (p) => !!p && num(p.fc) && num(p.q);
   const list = (arr, n, ok) => Array.isArray(arr) && arr.length === n && arr.every(ok);
-  const complete = list(raw.layout, D.layout.length, (l) => pt(l) && num(l.gain) && TONE_TYPES_ALLOWED.includes(l.type))
+  const complete = list(raw.layout, D.layout.length, (l, i) => pt(l) && num(l.gain) && toneTypesAt(D, i).includes(l.type))
     && ['boost', 'cut'].every((key) => list(raw[key], D[key].length, (row, k) => list(row, D[key][k].length, num)))
     && list(raw.curve, D.curve.length, (c, k) => ['boost', 'cut'].every((key) => list(c?.[key], D.curve[k][key].length, pt)));
   if (!complete) throw new Error('Bảng thiếu dữ liệu, không nhập');
@@ -4199,7 +4245,7 @@ function parseToneImport(text) {
   raw.layout.forEach((l) => { chkPt(l); chk(l.gain, -18, 18); });
   ['boost', 'cut'].forEach((key) => raw[key].forEach((row) => row.forEach((v) => chk(v, -18, 18))));
   raw.curve.forEach((c) => [...c.boost, ...c.cut].forEach(chkPt));
-  return { cal: sanitizeToneCal(raw), clamped };
+  return { cal: sanitizeToneCal(raw, D), clamped };
 }
 
 function setToneImportMsg(text, bad = false) {
@@ -4216,12 +4262,14 @@ function showToneImportRow(on) {
 }
 
 document.getElementById('btn-tone-cal-default')?.addEventListener('click', () => {
-  replaceToneCal(sanitizeToneCal(TONE_DEFAULT_CAL));
+  const D = toneCalDefault(toneCalKey(toneSide));
+  replaceToneCal(sanitizeToneCal(D, D));
   setToneImportMsg('Đã về bảng mặc định. Bấm Hoàn tác để quay lại bảng trước.');
 });
 document.getElementById('btn-tone-export')?.addEventListener('click', () => {
   const box = document.getElementById('tone-export');
-  const text = JSON.stringify({ kind: 'spTone', v: 3, ...toneCal });
+  const key = toneCalKey(toneSide);
+  const text = JSON.stringify({ kind: key === 'music' ? 'spTone' : 'spToneMic', v: 3, ...toneCalOf(key) });
   showToneImportRow(false);
   setToneImportMsg('');
   if (box) {
@@ -4246,7 +4294,7 @@ document.getElementById('btn-tone-import')?.addEventListener('click', () => {
 document.getElementById('btn-tone-apply')?.addEventListener('click', () => {
   const box = document.getElementById('tone-export');
   try {
-    const { cal, clamped } = parseToneImport(box?.value);
+    const { cal, clamped } = parseToneImport(box?.value, toneCalKey(toneSide));
     replaceToneCal(cal);
     showToneImportRow(false);
     if (box) box.hidden = true;
@@ -4260,9 +4308,9 @@ document.getElementById('btn-tone-apply')?.addEventListener('click', () => {
   }
 });
 document.getElementById('btn-tone-undo')?.addEventListener('click', (event) => {
-  if (!toneUndoCal) return;
+  if (!toneUndoCal || toneUndoCal.key !== toneCalKey(toneSide)) return;
   const prev = toneUndoCal;
-  replaceToneCal(sanitizeToneCal(prev));
+  replaceToneCal(sanitizeToneCal(prev.cal, toneCalDefault(prev.key)));
   toneUndoCal = null;
   event.currentTarget.hidden = true;
   setToneImportMsg('Đã quay lại bảng trước đó.');
