@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dsp-interface-oled-v92-miccal-20261201';
+const CACHE_NAME = 'dsp-interface-oled-v93-miccomp-20261202';
 const ASSETS = [
   './',
   './index.html',

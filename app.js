@@ -4869,7 +4869,7 @@ function renderExtUi() {
   const box = document.getElementById('boost-box');
   const card = document.getElementById('miccomp-card');
   if (box) box.hidden = !unlocked; // chưa đọc được từ mạch: hiện mờ, không kéo được
-  if (card) card.hidden = !unlocked;
+  if (card) card.hidden = false; // nén mic mở sẵn cho mọi khách (20261202)
   buildBoostBox();
   buildMicCompCard();
   const body = document.getElementById('miccomp-body');
@@ -5186,7 +5186,7 @@ let meterClipNames = '';
     return r;
   };
 }
-/* ===== 20261130: mã open-gain mở Mức ra 3 kênh (Boost, CPU) và Nén mic ===== */
+/* ===== 20261130: mã open-gain mở Mức ra 3 kênh (Boost, CPU); Nén mic mở sẵn từ 20261202 ===== */
 const GAIN_CODE_HASH = 0x398023f2; // extCodeHash('open-gain')
 const GAIN_STORE_KEY = 'spGainUnlocked';
 
@@ -5201,20 +5201,20 @@ function setGainUnlocked(on) {
   if (!row && entry) {
     row = document.createElement('div');
     row.id = 'gain-lock-row';
-    row.innerHTML = '<p class="system-note">Đã mở <strong>Mức ra 3 kênh</strong> (Boost, CPU) trong tab này và <strong>Nén mic</strong> ở tab Mic.</p>'
+    row.innerHTML = '<p class="system-note">Đã mở <strong>Mức ra 3 kênh</strong> (Boost, CPU) trong tab này.</p>'
       + '<button type="button" id="btn-gain-lock">Khóa Boost</button>';
     entry.parentNode.insertBefore(row, document.getElementById('ext-unlocked'));
     row.querySelector('button').addEventListener('click', () => setGainUnlocked(false));
   }
   if (row) row.hidden = !on;
-  renderExtUi(); // ô Boost và Nén mic đi theo ô Mức ra 3 kênh
+  renderExtUi(); // ô Boost đi theo ô Mức ra 3 kênh
   meterTick();
 }
 
 function gainTryCode(text) {
   if (extCodeHash(text) !== GAIN_CODE_HASH) return false;
   if (extCodeInput) extCodeInput.value = '';
-  if (extMsg) { extMsg.hidden = false; extMsg.textContent = 'Đã mở: Boost, Mức ra 3 kênh, Nén mic.'; }
+  if (extMsg) { extMsg.hidden = false; extMsg.textContent = 'Đã mở: Boost, Mức ra 3 kênh.'; }
   setGainUnlocked(true);
   return true;
 }
