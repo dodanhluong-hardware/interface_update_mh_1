@@ -4393,3 +4393,8 @@ html body .panel label .range-live-value { color: var(--ch) !important; -webkit-
 @media (max-width: 760px) { .band-chip-row { grid-auto-columns: minmax(0, 1fr) !important; } .band-chip-row .band-chip { min-width: 0 !important; } }
 /* Nhạc tổng chỉnh được từ App (firmware -133): bỏ chặn kéo thả của bản "chỉ xem" cũ. */
 .oled-master-indicator input[type="range"]:not(:disabled) { pointer-events: auto; cursor: pointer; }
+
+/* 20261204: nút Chép dưới ô xuất; ẩn khi ô ẩn hoặc đang ở chế độ Nhập (ô sửa được). */
+.copy-row { display: flex; justify-content: flex-end; margin-top: 6px; }
+textarea[hidden] + .copy-row, textarea:not([readonly]) + .copy-row { display: none !important; }
+.btn-copy { min-width: 110px; }

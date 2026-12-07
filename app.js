@@ -4266,6 +4266,62 @@ document.getElementById('btn-tone-cal-default')?.addEventListener('click', () =>
   replaceToneCal(sanitizeToneCal(D, D));
   setToneImportMsg('Đã về bảng mặc định. Bấm Hoàn tác để quay lại bảng trước.');
 });
+/* ===== 20261204: nút Chép cho ô xuất (bảng núm, cấu hình) ===== */
+const COPY_LABEL = '📋 Chép';
+const COPY_FAIL_HINT = 'Không chép tự động được: giữ tay vào ô chữ rồi chọn Sao chép.';
+
+// Chép cả ô. execCommand chạy đồng bộ trong lần bấm (WebView iPhone cần vậy);
+// không được thì thử Clipboard API. Dù kết quả thế nào, ô vẫn được bôi đen sẵn.
+async function copyBoxText(box) {
+  const text = box.value;
+  box.focus();
+  box.select();
+  box.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  if (ok) return true;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Kết quả chép về chậm: chỉ báo nếu ô vẫn hiện đúng bảng vừa xuất (chưa sang Nhập / Áp dụng).
+function stillShowing(box, text) {
+  return !!box && !box.hidden && box.readOnly && box.value === text;
+}
+
+function copyMsgFor(boxId) {
+  return boxId === 'cfg-text' ? cfgMsg : setToneImportMsg;
+}
+
+function flashCopied(boxId) {
+  const btn = document.querySelector(`.btn-copy[data-copy="${boxId}"]`);
+  if (!btn) return;
+  btn.textContent = '✓ Đã chép';
+  clearTimeout(btn.copyTimer);
+  btn.copyTimer = setTimeout(() => { btn.textContent = COPY_LABEL; }, 2000);
+}
+
+async function copyExportBox(boxId) {
+  const box = document.getElementById(boxId);
+  if (!box || box.hidden || !box.value) return false;
+  const ok = await copyBoxText(box);
+  if (ok) flashCopied(boxId);
+  return ok;
+}
+
+document.querySelectorAll('.btn-copy').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const boxId = btn.dataset.copy;
+    const ok = await copyExportBox(boxId);
+    if (ok) setTxStatus(boxId === 'cfg-text' ? 'đã chép cấu hình' : 'đã chép bảng núm', 'ok');
+    else copyMsgFor(boxId)(COPY_FAIL_HINT, true);
+  });
+});
+
 document.getElementById('btn-tone-export')?.addEventListener('click', () => {
   const box = document.getElementById('tone-export');
   const key = toneCalKey(toneSide);
@@ -4276,9 +4332,12 @@ document.getElementById('btn-tone-export')?.addEventListener('click', () => {
     box.hidden = false;
     box.readOnly = true;
     box.value = text;
-    box.select();
   }
-  navigator.clipboard?.writeText(text).then(() => setTxStatus('đã chép bảng núm', 'ok')).catch(() => {});
+  copyExportBox('tone-export').then((ok) => {
+    if (!stillShowing(box, text)) return;
+    if (ok) setTxStatus('đã chép bảng núm', 'ok');
+    setToneImportMsg(ok ? 'Đã chép bảng vào bộ nhớ tạm.' : COPY_FAIL_HINT, !ok);
+  });
 });
 document.getElementById('btn-tone-import')?.addEventListener('click', () => {
   const box = document.getElementById('tone-export');
@@ -4522,10 +4581,14 @@ document.getElementById('btn-cfg-export')?.addEventListener('click', () => {
   const box = document.getElementById('cfg-text');
   const text = JSON.stringify(exportSoundConfig());
   document.getElementById('cfg-import-row').hidden = true;
-  if (box) { box.hidden = false; box.readOnly = true; box.value = text; box.select(); }
-  cfgMsg(connected ? 'Đã tạo cấu hình. Đã chép vào bộ nhớ tạm nếu trình duyệt cho phép.'
-    : 'Chưa kết nối: đây là thông số App đang giữ, có thể khác thiết bị.', !connected);
-  navigator.clipboard?.writeText(text).then(() => setTxStatus('đã chép cấu hình', 'ok')).catch(() => {});
+  if (box) { box.hidden = false; box.readOnly = true; box.value = text; }
+  copyExportBox('cfg-text').then((ok) => {
+    if (!stillShowing(box, text)) return;
+    if (ok) setTxStatus('đã chép cấu hình', 'ok');
+    const copied = ok ? 'Đã chép vào bộ nhớ tạm.' : COPY_FAIL_HINT;
+    cfgMsg(connected ? `Đã tạo cấu hình. ${copied}`
+      : `Chưa kết nối: đây là thông số App đang giữ, có thể khác thiết bị. ${copied}`, !connected || !ok);
+  });
 });
 document.getElementById('btn-cfg-import')?.addEventListener('click', () => {
   const box = document.getElementById('cfg-text');

@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261202-miccomp" />
+  <link rel="stylesheet" href="./styles.css?v=20261204-copybtn" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -83,6 +83,7 @@
             <div id="tone-cal" class="tone-cal"></div>
             <div class="tone-cal-actions"><button id="btn-tone-cal-default" type="button">Về mặc định</button><button id="btn-tone-export" type="button">Xuất bảng</button><button id="btn-tone-import" type="button">Nhập bảng</button><button id="btn-tone-undo" type="button" hidden>Hoàn tác</button></div>
             <textarea id="tone-export" readonly hidden spellcheck="false"></textarea>
+            <div class="copy-row"><button class="btn-copy" type="button" data-copy="tone-export">📋 Chép</button></div>
             <div id="tone-import-row" class="tone-cal-actions" hidden><button id="btn-tone-apply" type="button">Áp dụng</button></div>
             <p id="tone-import-msg" class="system-note" role="status" hidden></p>
             <p class="system-note">Bảng sửa ở đây chỉ lưu trên điện thoại này. Bấm <strong>Xuất bảng</strong> để lấy mã, gửi cập nhật App cho mọi khách; <strong>Nhập bảng</strong> để dán bảng đã xuất (nên giảm volume trước). Shelf (LS, HS) với Q trên 1 dễ rè khi mở to.</p>
@@ -596,6 +597,7 @@
             <p class="system-note">Chép EQ nhạc, Dynamic EQ, DRC, Echo/Reverb, EQ mic và 4 hiệu ứng nhạc giữa các máy bằng một đoạn chữ. Các mục Hệ thống (kiểu đường tiếng, âm lượng, tên, KC, chống hú...) giữ nguyên.</p>
             <div class="tone-cal-actions"><button id="btn-cfg-export" type="button">Xuất cấu hình</button><button id="btn-cfg-import" type="button">Nhập cấu hình</button><button id="btn-cfg-undo" type="button" hidden>Hoàn tác</button></div>
             <textarea id="cfg-text" readonly hidden spellcheck="false"></textarea>
+            <div class="copy-row"><button class="btn-copy" type="button" data-copy="cfg-text">📋 Chép</button></div>
             <div id="cfg-import-row" hidden>
               <div class="cfg-groups">
                 <label><input type="checkbox" data-cfg-group="eq" checked /> EQ nhạc (3 kênh ra)</label>
@@ -656,6 +658,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261202-miccomp"></script>
+  <script src="./app.js?v=20261204-copybtn"></script>
 </body>
 </html>
